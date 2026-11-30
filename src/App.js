@@ -16,6 +16,7 @@ import {
 } from './auth';
 import { SALON_CHECK_MAX_PHOTOS, activeChecklist, checklistItems, visitChecklist, scoreSalonCheck, salonCheckList, salonCheckPhotoPaths } from './salonCheck';
 import { LP_RULES, parseLpSalesFile, parseLpAttendanceFile, parseLpRegisterFile, mergeLpDays, lpMonthPayload, analyzeLp, lpDefaultRange } from './lossPrevention';
+import { ORDER_RULES, analyzeOrders } from './productOrders';
 import { LEADER_ROSTER_SECTIONS as REAL_LEADER_ROSTER_SECTIONS, getLeaderForStoreCode as realGetLeaderForStoreCode } from './leaderRoster';
 import { isPresenting, initPresenterMode, setPresenterMode, presenterView, fakeLeaderSections, fakePersonName, initViewAsDl, setViewAsDl, isWriteBlocked, PRESENTER_BLOCKED_ERROR } from './presenter';
 import { filterPayload, filterDailyHistory } from './scopeFilter';
@@ -25,7 +26,7 @@ import { exportReviewsToPDF, exportPinListToPDF } from './reviewExport';
 import {
   EMPTY_RANGE_TOTALS, addRangeInto, expandDateRangeDays, mergeEmployeesInto, finalizeEmployee,
   getRangeTotals, historyTotalsToReportShape, rollupRows, addDaysISO, isoWeekStart, getLastFullWeekRange, sortByMetric,
-  shiftYearISO, getStoreCutsPerDay, cpdOf, avgTicketOf,
+  shiftYearISO, getStoreCutsPerDay, cpdOf, avgTicketOf, computeStoreBudget,
   shiftMonthKey, salesGoalBreakdown, monthlyReference as sharedMonthlyReference, openDaysInRange, closedDaysInMonth,
 } from './metrics';
 import { BITMOJI_POOLS } from './bitmoji';
@@ -5641,15 +5642,8 @@ function StoreMetricTab({ report, query, onQuery, title, metricA, metricB, goalT
 // tab's default) — a budget period is a fixed calendar half-month, not
 // "whichever week was last uploaded", so this always sources from history
 // via getRangeTotals rather than ever reading report.stores directly.
-const EXETER_STORE_CODE = '80756'; // storeDirectory.js: "80756": "Exeter"
-function computeStoreBudget(row) {
-  const retailBudget = (row.retail || 0) * 0.40;
-  const supplyBudget = (row.colorSales || 0) * 0.10;
-  // Exeter gets a standing $35 bump to its SS budget on top of the usual
-  // 10% — a fixed dollar add, not a percentage, per the user's request.
-  const ssBudget = (row.signatureS || 0) * 0.10 + (row.code === EXETER_STORE_CODE ? 35 : 0);
-  return { retailBudget, supplyBudget, ssBudget, totalBudget: retailBudget + supplyBudget + ssBudget };
-}
+// computeStoreBudget lives in metrics.js (2026-11-30) so Loss Prevention's
+// Product Orders check (src/productOrders.js) holds orders to the same budgets.
 
 function BudgetsTab({ query, onQuery, history, weeklyHistory, isOwner, storeOnly = false }) {
   // Managers (storeOnly) see their store by name only, no DL grouping (user, 2026-11-16).
@@ -8322,7 +8316,7 @@ function LpEventTable({ groups, columns }) {
   );
 }
 
-function LossPreventionTab({ lpData, lpStatus, onImportRegister, onGoToHistoryImport }) {
+function LpPeopleView({ lpData, lpStatus, onImportRegister, onGoToHistoryImport }) {
   const todayISO = useMemo(() => new Date().toISOString().slice(0, 10), []);
   const fallback = useMemo(() => lpDefaultRange(lpData, todayISO), [lpData, todayISO]);
   const [range, setRange] = useState({ start: null, end: null });
@@ -8338,7 +8332,7 @@ function LossPreventionTab({ lpData, lpStatus, onImportRegister, onGoToHistoryIm
   const d = iso => fmtDateShortLp(iso);
 
   return (
-    <div className="tab-content">
+    <div className="lp-people">
       <p className="section-hint">
         Only you can see this tab. Everything here is an <strong>item to review</strong>, found by comparing people to
         their peers and to the rules in <code>src/lossPrevention.js</code>. A flag is a reason to look closer, not proof.
@@ -8502,6 +8496,138 @@ function LossPreventionTab({ lpData, lpStatus, onImportRegister, onGoToHistoryIm
           </LpSection>
         </>
       )}
+    </div>
+  );
+}
+
+// ─── Loss Prevention → Product Orders (src/productOrders.js) ──────────────
+// Vendor order emails (CosmoProf, Gmail label SC-ProductOrders) held to each
+// store's Budgets-tab budget for the half-month the order was placed in.
+const ORDER_KIND_LABEL = { product: 'Product', color: 'Color', other: 'Not product/color' };
+function orderPctCell(spent, budget) {
+  if (budget == null) return <>{fmt$(spent)} <span className="lp-muted">/ no budget</span></>;
+  const pct = budget > 0 ? spent / budget : null;
+  const cls = pct == null ? '' : pct > ORDER_RULES.overPct ? 'lp-over' : pct < ORDER_RULES.underPct ? 'lp-under' : '';
+  return <>{fmt$(spent)} <span className="lp-muted">/ {fmt$(budget)}</span>{pct != null && <span className={`lp-pct ${cls}`}> {lpPct(pct)}</span>}</>;
+}
+function ProductOrdersView({ orders, history, weeklyHistory }) {
+  const todayISO = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const fallback = useMemo(() => {
+    const dates = Object.values(orders || {}).map(o => o.date).filter(Boolean).sort();
+    const end = dates.length && dates[dates.length - 1] > todayISO ? dates[dates.length - 1] : todayISO;
+    const [y, m] = end.split('-').map(Number);
+    const start = m === 1 ? `${y - 1}-12-01` : `${y}-${String(m - 1).padStart(2, '0')}-01`;
+    return { start, end };
+  }, [orders, todayISO]);
+  const [range, setRange] = useState({ start: null, end: null });
+  const start = range.start || fallback.start;
+  const end = range.end || fallback.end;
+  const rows = useMemo(() => analyzeOrders(orders, history, weeklyHistory, start, end, todayISO), [orders, history, weeklyHistory, start, end, todayISO]);
+  const [openOrder, setOpenOrder] = useState(null);
+  const d = iso => fmtDateShortLp(iso);
+  const allOrders = rows.flatMap(r => r.orders).sort((a, b) => b.date.localeCompare(a.date) || lpStoreName(a.code).localeCompare(lpStoreName(b.code)));
+  const otherLines = rows.flatMap(r => r.otherLines.map(l => ({ ...l, code: r.code }))).sort((a, b) => b.date.localeCompare(a.date));
+  const flagged = rows.filter(r => r.flags.length);
+  const hasAny = Object.keys(orders || {}).length > 0;
+
+  return (
+    <>
+      <p className="section-hint">
+        Product orders from the vendor order emails (CosmoProf), held to each store's budget from the Budgets tab for the
+        half-month the order was placed in: <strong>product</strong> against the Retail budget, <strong>color</strong> against
+        the Supply budget. Flags: over budget, under {lpPct(ORDER_RULES.underPct)} of budget once the half-month is over,
+        color's share of the order {Math.round(ORDER_RULES.mixPoints * 100)}+ points off its share of the budget, and anything
+        that isn't product or color.
+      </p>
+      {!hasAny ? (
+        <p className="empty-note">
+          No orders yet. In the supercutsdataai Gmail, add a filter that labels CosmoProf order confirmations
+          <code> SC-ProductOrders</code>, and update the Apps Script from Setup → Email Reports (it now reads order emails).
+          Orders show up here after the next run.
+        </p>
+      ) : (
+        <>
+          <DateRangeBar start={start} end={end} onChange={(s, e) => setRange({ start: s, end: e })} />
+          <p className="section-hint">{allOrders.length} order{allOrders.length === 1 ? '' : 's'} from {rows.length} store half-month{rows.length === 1 ? '' : 's'} in this range; {flagged.length} flagged.</p>
+
+          <div className="lp-review">
+            <p className="section-label">🧴 Stores by half-month ({rows.length})</p>
+            <p className="section-hint">Ordered / budget. Red = over budget, amber = under {lpPct(ORDER_RULES.underPct)}. The budget is set from the half-month before.</p>
+            {rows.length ? (
+              <div className="ledger-scroll">
+                <table className="ledger-table lp-table">
+                  <thead><tr><th>Store</th><th>Half-month</th><th>Product vs Retail budget</th><th>Color vs Supply budget</th><th>Not product/color</th><th>What to look at</th></tr></thead>
+                  <tbody>
+                    {rows.map(r => (
+                      <tr key={`${r.code}|${r.period.key}`} className={r.flags.length > 1 ? 'lp-multi' : ''}>
+                        <td>{lpStoreName(r.code)}</td>
+                        <td>{d(r.period.start)} – {d(r.period.end)}{!r.periodOver && <span className="lp-muted"> (so far)</span>}</td>
+                        <td>{orderPctCell(r.product, r.retailBudget)}</td>
+                        <td>{orderPctCell(r.color, r.supplyBudget)}</td>
+                        <td>{r.other ? fmt$(r.other) : '—'}</td>
+                        <td className="lp-flags">{r.flags.length ? r.flags.map(f => <span key={f} className="lp-chip">{f}</span>) : <span className="lp-muted">Looks fine</span>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : <p className="empty-note">No orders in this date range.</p>}
+          </div>
+
+          <LpSection title="Items that aren't product or color" count={otherLines.length}
+            hint="Tools, cleaning and paper goods, waxing supplies, and anything the item name doesn't identify as hair care or color.">
+            {otherLines.length ? (
+              <table className="ledger-table lp-table">
+                <thead><tr><th>Date</th><th>Store</th><th>Order</th><th>Brand</th><th>Item</th><th>Qty</th><th>Amount</th></tr></thead>
+                <tbody>{otherLines.map((l, i) => (
+                  <tr key={i}><td>{d(l.date)}</td><td>{lpStoreName(l.code)}</td><td>{l.orderNo}</td><td>{l.brand || '—'}</td><td>{l.name}{l.size ? ` (${l.size})` : ''}</td><td>{l.qty}</td><td>{fmt$(l.amount)}</td></tr>
+                ))}</tbody>
+              </table>
+            ) : <p className="empty-note">Nothing in this date range.</p>}
+          </LpSection>
+
+          <LpSection title="All orders" count={allOrders.length} hint="Click an order to see its lines.">
+            <table className="ledger-table lp-table">
+              <thead><tr><th>Date</th><th>Store</th><th>Order</th><th>Ship to</th><th>Product</th><th>Color</th><th>Other</th><th>Subtotal</th></tr></thead>
+              <tbody>{allOrders.flatMap(o => {
+                const sum = k => o.lines.filter(l => l.kind === k).reduce((s, l) => s + l.amount, 0);
+                const id = `${o.code}|${o.orderNo}`;
+                const open = openOrder === id;
+                const row = (
+                  <tr key={id} onClick={() => setOpenOrder(open ? null : id)} style={{ cursor: 'pointer' }}>
+                    <td>{open ? '▾' : '▸'} {d(o.date)}</td><td>{lpStoreName(o.code)}</td><td>{o.orderNo}</td><td>{o.shipTo || '—'}</td>
+                    <td>{fmt$(sum('product'))}</td><td>{fmt$(sum('color'))}</td><td>{sum('other') ? fmt$(sum('other')) : '—'}</td><td>{fmt$(o.subtotal)}</td>
+                  </tr>
+                );
+                if (!open) return [row];
+                return [row, ...o.lines.map((l, i) => (
+                  <tr key={`${id}-${i}`}>
+                    <td></td><td colSpan={3}>{l.brand ? `${l.brand} · ` : ''}{l.name}{l.size ? ` (${l.size})` : ''}{l.color && l.color !== l.name ? ` · ${l.color}` : ''}</td>
+                    <td colSpan={2}><span className={l.kind === 'other' ? 'lp-chip' : 'lp-muted'}>{ORDER_KIND_LABEL[l.kind]}</span></td>
+                    <td>{l.qty} × {fmtRate(l.price)}</td><td>{fmt$(l.amount)}</td>
+                  </tr>
+                ))];
+              })}</tbody>
+            </table>
+          </LpSection>
+        </>
+      )}
+    </>
+  );
+}
+
+function LossPreventionTab({ lpData, lpStatus, onImportRegister, onGoToHistoryImport, history, weeklyHistory }) {
+  const [view, setView] = useState('people');
+  const orderCount = Object.keys(lpData?.orders || {}).length;
+  return (
+    <div className="tab-content">
+      <div className="view-toggle" style={{ marginBottom: 12 }}>
+        <button type="button" className={`view-toggle-btn ${view === 'people' ? 'active' : ''}`} onClick={() => setView('people')}>People</button>
+        <button type="button" className={`view-toggle-btn ${view === 'orders' ? 'active' : ''}`} onClick={() => setView('orders')}>Product Orders{orderCount ? ` (${orderCount})` : ''}</button>
+      </div>
+      {view === 'orders'
+        ? <ProductOrdersView orders={lpData?.orders} history={history} weeklyHistory={weeklyHistory} />
+        : <LpPeopleView lpData={lpData} lpStatus={lpStatus} onImportRegister={onImportRegister} onGoToHistoryImport={onGoToHistoryImport} />}
     </div>
   );
 }
@@ -9728,6 +9854,17 @@ function buildAIContext(report, fallbackEmployeesByStore, history, weeklyHistory
     lines.push(`Totals in range: ${a.zero.reduce((s, g) => s + g.items.length, 0)} $0 services, ${a.refunds.reduce((s, g) => s + g.items.length, 0)} refunds, company loyalty-redemption rate ${Math.round(a.coLoyalRate * 100)}%, company cash-only ticket share ${Math.round(a.coCashRate * 100)}%, ${a.regCount} register closures, ${(a.startedDeleted || []).reduce((s, g) => s + g.items.length, 0)} services started then deleted with no sale.`);
   }
 
+  // Loss Prevention → Product Orders (src/productOrders.js): vendor orders vs
+  // each store's half-month budget, last month through today.
+  if (lpData?.orders && Object.keys(lpData.orders).length) {
+    const [oy, om] = lpToday.split('-').map(Number);
+    const oStart = om === 1 ? `${oy - 1}-12-01` : `${oy}-${String(om - 1).padStart(2, '0')}-01`;
+    const oRows = analyzeOrders(lpData.orders, history, weeklyHistory, oStart, lpToday, lpToday);
+    lines.push('');
+    lines.push(`PRODUCT ORDERS (owner-only Loss Prevention → Product Orders), ${oStart} through ${lpToday}: vendor (CosmoProf) orders per store per half-month, product held to the Budgets tab's Retail budget and color to its Supply budget (budget set from the half-month before). Flags: over budget, under ${Math.round(ORDER_RULES.underPct * 100)}% once the half-month is over, a lopsided product/color mix, and items that aren't product or color. Items to review, not proof of anything:`);
+    oRows.forEach(r => lines.push(`  ${STORE_CODE_TO_NAME[r.code] || r.code}, ${r.period.start} to ${r.period.end}${r.periodOver ? '' : ' (so far)'}: product $${Math.round(r.product)} vs retail budget ${r.retailBudget != null ? `$${Math.round(r.retailBudget)}` : 'n/a'}, color $${Math.round(r.color)} vs supply budget ${r.supplyBudget != null ? `$${Math.round(r.supplyBudget)}` : 'n/a'}, other $${Math.round(r.other)}${r.otherLines.length ? ` (${r.otherLines.map(l => l.name).slice(0, 8).join(', ')})` : ''}${r.flags.length ? `. FLAGS: ${r.flags.join('; ')}` : '. No flags.'}`));
+  }
+
   // My Numbers: the logged-in person's own numbers this pay period, by store.
   if (myNumbersSummary) {
     const m = myNumbersSummary;
@@ -10488,18 +10625,21 @@ const REPORT_LABELS = [
   { label: 'SC-StylistReport', type: 'stylist_report' },
   { label: 'SC-Reviews', type: 'reviews' },
   { label: 'SC-EmployeeStartDates', type: 'employee_start_dates' },
+  // Read from the email body, not an attachment (vendor order confirmations).
+  { label: 'SC-ProductOrders', type: 'product_order', body: true },
 ];
 
 function checkForReports() {
-  REPORT_LABELS.forEach(({ label, type }) => processLabel(label, type));
+  REPORT_LABELS.forEach(({ label, type, body }) => processLabel(label, type, body));
 }
 
-function processLabel(labelName, type) {
+function processLabel(labelName, type, body) {
   const label = GmailApp.getUserLabelByName(labelName);
   if (!label) return; // label doesn't exist in this Gmail account — skip it
   label.getThreads().forEach(thread => {
     thread.getMessages().forEach(message => {
       if (!message.isUnread()) return;
+      if (body) { processBody(message, type, labelName); return; }
       const attachments = message.getAttachments();
       if (attachments.length > 0) {
         processAttachment(message, attachments, type, labelName);
@@ -10554,11 +10694,26 @@ function processLinkedFile(message, type, labelName) {
   }
 }
 
-function sendToWebhook(message, type, labelName, fileName, contentBase64) {
+// Order confirmations: the order is the email itself. Sends the text and
+// HTML plus who it was sent to (the store's own address names the store).
+function processBody(message, type, labelName) {
+  const fileName = message.getSubject() || 'email';
+  try {
+    sendToWebhook(message, type, labelName, fileName, null, {
+      text: message.getPlainBody(), html: message.getBody(),
+      to: [message.getTo(), message.getCc()].join(', '), subject: message.getSubject(),
+      receivedISO: message.getDate().toISOString(),
+    });
+  } catch (err) {
+    notifyFailure(labelName, fileName, err.message);
+  }
+}
+
+function sendToWebhook(message, type, labelName, fileName, contentBase64, extra) {
   const response = UrlFetchApp.fetch(WEBHOOK_URL, {
     method: 'post',
     contentType: 'application/json',
-    payload: JSON.stringify({ secret: SHARED_SECRET, type, fileName, contentBase64 }),
+    payload: JSON.stringify(Object.assign({ secret: SHARED_SECRET, type, fileName, contentBase64 }, extra || {})),
     muteHttpExceptions: true,
   });
   const status = response.getResponseCode();
@@ -10585,7 +10740,7 @@ function notifyFailure(labelName, fileName, detail) {
       </div>
       <div className="setup-step">
         <div className="step-num">1</div>
-        <div><p className="step-title">Create Gmail labels + filters</p><p className="step-body">In Gmail, open one of the automated report emails → the ⋮ menu → "Filter messages like these" → set the From (and/or Subject) → "Create filter" → check "Apply the label" and create a label. Do this once per report type you actually get by email: <code>SC-StylistReport</code>, <code>SC-Reviews</code>, <code>SC-EmployeeStartDates</code>. Don't check "Mark as read" — the script uses "unread" to know what's new.</p></div>
+        <div><p className="step-title">Create Gmail labels + filters</p><p className="step-body">In Gmail, open one of the automated report emails → the ⋮ menu → "Filter messages like these" → set the From (and/or Subject) → "Create filter" → check "Apply the label" and create a label. Do this once per report type you actually get by email: <code>SC-StylistReport</code>, <code>SC-Reviews</code>, <code>SC-EmployeeStartDates</code>, <code>SC-ProductOrders</code> (CosmoProf order confirmations: From <code>noreply@em.cosmoprofbeauty.com</code>, Subject <code>Confirmation of Your Order</code>; they feed Loss Prevention → Product Orders). Don't check "Mark as read" — the script uses "unread" to know what's new.</p></div>
       </div>
       <div className="setup-step">
         <div className="step-num">2</div>
@@ -11421,7 +11576,7 @@ export default function App() {
   // each a days map. Stored via api/loss-prevention.js, never weekly_report.
   // lpTokenRef is the owner's token (null for anyone else) so the import
   // handlers below, which are memoized once, know whether to capture it.
-  const [lpData, setLpData] = useState({ sales: {}, att: {}, reg: {}, appt: {}, apptstaff: {} });
+  const [lpData, setLpData] = useState({ sales: {}, att: {}, reg: {}, appt: {}, apptstaff: {}, orders: {} });
   const [couponTilly, setCouponTilly] = useState(null); // owner-only: last 30 days of ad coupon numbers for Tilly (src/coupons.js)
   const [lpStatus, setLpStatus] = useState({ loaded: false, error: null });
   const lpRef = useRef(lpData);
@@ -11652,10 +11807,12 @@ export default function App() {
     if (!lpTokenRef.current) { setLpData({ sales: {}, att: {}, reg: {} }); setLpStatus({ loaded: false, error: null }); return; }
     lpLoad(currentUser.token).then(res => {
       if (!res.ok) { setLpStatus({ loaded: true, error: res.error }); return; }
-      const next = { sales: {}, att: {}, reg: {}, appt: {}, apptstaff: {} };
+      const next = { sales: {}, att: {}, reg: {}, appt: {}, apptstaff: {}, orders: {} };
       (res.rows || []).forEach(({ key, payload }) => {
         const kind = key.split('_')[1];
-        if (next[kind]) Object.assign(next[kind], payload?.days || {});
+        // lp_orders_ rows hold { orders: { [orderNo]: order } } (src/productOrders.js).
+        if (kind === 'orders') Object.assign(next.orders, payload?.orders || {});
+        else if (next[kind]) Object.assign(next[kind], payload?.days || {});
       });
       lpRef.current = next;
       setLpData(next);
@@ -13455,6 +13612,7 @@ export default function App() {
         {tab === 'Loss Prevention' && u.role === 'owner' && (
           <LossPreventionTab
             lpData={d.lpData || lpData} lpStatus={lpStatus} onImportRegister={handleImportLpRegister}
+            history={d.history} weeklyHistory={d.weeklyHistory}
             onGoToHistoryImport={() => { setTab('Setup'); setSetupSection('history'); }}
           />
         )}

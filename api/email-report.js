@@ -18,6 +18,7 @@ import {
   buildWeeklyRecord,
   mergeWeeklyIntoHistory,
 } from '../src/parser.js';
+import { parseCosmoProfOrder, ordersKeyFor, orderId } from '../src/productOrders.js';
 
 const SUPABASE_URL = process.env.REACT_APP_SUPABASE_URL || '';
 // Service role (2026-11-20): weekly_report is locked to the server, so the
@@ -87,6 +88,27 @@ const HANDLERS = {
   },
 };
 
+// Report types read from the email itself rather than an attached file. The
+// Apps Script sends { text, html, to, subject, receivedISO } for these.
+const BODY_HANDLERS = {
+  // One CosmoProf order confirmation → lp_orders_YYYY-MM in the owner-only
+  // loss_prevention table (never weekly_report). Keyed by order number, so a
+  // re-sent email just replaces the same order.
+  product_order: async ({ text, html, to, subject, receivedISO }) => {
+    const order = parseCosmoProfOrder({ text, html, to, subject, receivedISO });
+    if (!order.date) throw new Error('Could not find the order date.');
+    if (!order.code) throw new Error(`Could not tell which store this order is for (to: ${to || 'unknown'}).`);
+    const key = ordersKeyFor(order);
+    const { data, error } = await supabase.from('loss_prevention').select('payload').eq('key', key).maybeSingle();
+    if (error) throw new Error(`Supabase load failed: ${error.message}`);
+    const orders = { ...(data?.payload?.orders || {}), [orderId(order)]: { ...order, subject: subject || null, receivedISO: receivedISO || null } };
+    const { error: saveError } = await supabase.from('loss_prevention')
+      .upsert({ key, payload: { orders }, updated_at: new Date().toISOString() }, { onConflict: 'key' });
+    if (saveError) throw new Error(`Supabase save failed: ${saveError.message}`);
+    return `Order ${order.orderNo} saved — store ${order.code}, ${order.lines.length} lines, $${order.subtotal}.`;
+  },
+};
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method not allowed' });
@@ -109,9 +131,19 @@ export default async function handler(req, res) {
     return;
   }
 
+  if (BODY_HANDLERS[type]) {
+    try {
+      const message = await BODY_HANDLERS[type](req.body);
+      res.status(200).json({ ok: true, message });
+    } catch (err) {
+      res.status(422).json({ ok: false, error: err.message });
+    }
+    return;
+  }
+
   const handlerFn = HANDLERS[type];
   if (!handlerFn) {
-    res.status(400).json({ error: `Unknown report type "${type}". Expected one of: ${Object.keys(HANDLERS).join(', ')}` });
+    res.status(400).json({ error: `Unknown report type "${type}". Expected one of: ${[...Object.keys(HANDLERS), ...Object.keys(BODY_HANDLERS)].join(', ')}` });
     return;
   }
   if (!contentBase64) {

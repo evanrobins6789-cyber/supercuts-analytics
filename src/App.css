@@ -256,6 +256,11 @@
 .lp-flags { white-space: normal !important; }
 .lp-chip { display: inline-block; font-family: 'Inter', sans-serif; font-size: 11.5px; font-weight: 500; background: rgba(194,59,59,0.1); color: var(--red-deep); border-radius: 12px; padding: 2px 9px; margin: 2px 4px 2px 0; }
 .lp-reason { white-space: normal !important; max-width: 320px; }
+/* LP → Product Orders: ordered / budget cells */
+.lp-muted { color: var(--ink-soft); font-weight: 400; }
+.lp-pct { font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 600; }
+.lp-pct.lp-over { color: var(--red-deep); }
+.lp-pct.lp-under { color: #A9761A; }
 .history-log { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; box-shadow: var(--shadow); max-height: 320px; overflow-y: auto; }
 .history-log-line { font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; color: var(--ink-soft); padding: 3px 0; border-bottom: 1px dotted var(--line); }
 .history-log-line--error { color: var(--red-deep); }

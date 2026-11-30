@@ -471,3 +471,15 @@ export function salesGoalBreakdown(goal, mk) {
   const daily = Math.round(Number(goal) / openDays);
   return { daily, weekly: daily * 7, openDays, days };
 }
+
+// ─── Store budgets (Budgets tab, Overview store page, LP Product Orders) ────
+// From one half-month's sales (row = historyTotalsToReportShape + code).
+const EXETER_STORE_CODE = '80756'; // storeDirectory.js: "80756": "Exeter"
+export function computeStoreBudget(row) {
+  const retailBudget = (row.retail || 0) * 0.40;
+  const supplyBudget = (row.colorSales || 0) * 0.10;
+  // Exeter gets a standing $35 bump to its SS budget on top of the usual
+  // 10% — a fixed dollar add, not a percentage, per the user's request.
+  const ssBudget = (row.signatureS || 0) * 0.10 + (row.code === EXETER_STORE_CODE ? 35 : 0);
+  return { retailBudget, supplyBudget, ssBudget, totalBudget: retailBudget + supplyBudget + ssBudget };
+}
