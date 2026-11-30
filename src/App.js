@@ -25,7 +25,7 @@ import { exportReviewsToPDF, exportPinListToPDF } from './reviewExport';
 import {
   EMPTY_RANGE_TOTALS, addRangeInto, expandDateRangeDays, mergeEmployeesInto, finalizeEmployee,
   getRangeTotals, historyTotalsToReportShape, rollupRows, addDaysISO, isoWeekStart, getLastFullWeekRange, sortByMetric,
-  shiftYearISO, getStoreCutsPerDay, cpdOf,
+  shiftYearISO, getStoreCutsPerDay, cpdOf, avgTicketOf,
   shiftMonthKey, salesGoalBreakdown, monthlyReference as sharedMonthlyReference, openDaysInRange, closedDaysInMonth,
 } from './metrics';
 import { BITMOJI_POOLS } from './bitmoji';
@@ -390,7 +390,8 @@ function yoyChange(key, cur, ly) {
   };
 }
 // Cuts tile: what the change in cuts vs last year is worth in dollars —
-// cuts gained/lost × this period's average ticket (sales ÷ cuts) for the same
+// cuts gained/lost × this period's average ticket (sales ÷ guests, see
+// avgTicketOf in metrics.js; it was sales ÷ cuts until 2026-11-30) for the same
 // like-for-like stores the % compares. "gained"/"lost" in words so it reads
 // at a glance next to the cut count.
 function cutsValueChange(yoy) {
@@ -9382,6 +9383,7 @@ function buildAIContext(report, fallbackEmployeesByStore, history, weeklyHistory
     lines.push(`CURRENT REPORT PERIOD: ${fmtDateLong(start)} – ${fmtDateLong(end)} (month-to-date — no current Stylist Report on file, sourced from Sales-Accrual/Attendance instead)`);
     lines.push(`Company totals — Sales: $${Math.round(t.sales)}, Avg Ticket: $${t.avgTicket != null ? t.avgTicket.toFixed(2) : 'n/a'}, TSTH: $${t.tsth != null ? t.tsth.toFixed(2) : 'n/a'}, Total Hours: ${Math.round(t.totalHours)}, Color Sales: $${Math.round(t.colorSales)}, Retail: $${Math.round(t.retail)}, CPC: ${t.cpc != null ? t.cpc.toFixed(2) : 'n/a'}, RPC: ${t.rpc != null ? t.rpc.toFixed(2) : 'n/a'}, Other Services: $${Math.round(t.otherServices || 0)}, OPC: ${t.opc != null ? t.opc.toFixed(2) : 'n/a'}, Cuts: ${Math.round(t.haircuts || 0)}, CPH: ${t.cph != null ? t.cph.toFixed(2) : 'n/a'}, SS: ${Math.round(t.signatureSCount || 0)}|$${Math.round(t.signatureS || 0)}, Retail Attach % (Color): ${t.retailAttachPct != null ? `${(t.retailAttachPct * 100).toFixed(0)}% (${t.colorTicketsWithRetail}/${t.colorTicketCount} color tickets)` : 'n/a (no Invoice No-linked Sales-Accrual data for this range)'}, Retail Attach % (Signature Service): ${t.signatureAttachPct != null ? `${(t.signatureAttachPct * 100).toFixed(0)}% (${t.signatureTicketsWithRetail}/${t.signatureTicketCount} SS tickets)` : 'n/a (no Invoice No-linked Sales-Accrual data for this range)'}`);
     lines.push('');
+    lines.push(`Guests (distinct Sales-Accrual invoices) this period: ${Math.round(t.guests || 0)}. Avg Ticket = sales ÷ guests (not ÷ cuts); it falls back to sales ÷ cuts only where there's no invoice data.`);
     lines.push('Per-store totals for the CURRENT period (Store: Sales, Avg Ticket, TSTH, Hours, Color, Retail, CPC, RPC, Other Services, OPC, Cuts, CPH, Retail Attach % for Color and Signature Service (real, computed from Sales-Accrual ticket linkage — n/a if this range has no Invoice No data); goals are in MONTHLY GOALS below):');
     currentStoreRows.forEach(s => {
       const attachStr = s.retailAttachPct != null ? `${(s.retailAttachPct * 100).toFixed(0)}% (${s.colorTicketsWithRetail}/${s.colorTicketCount})` : 'n/a';
@@ -9592,7 +9594,7 @@ function buildAIContext(report, fallbackEmployeesByStore, history, weeklyHistory
       const leaderLines = [];
       leaderSections().forEach(sec => {
         sec.leaders.forEach(l => {
-          const rolled = { service: 0, retail: 0, color: 0, hours: 0, haircuts: 0, otherServices: 0 };
+          const rolled = { service: 0, retail: 0, color: 0, hours: 0, haircuts: 0, otherServices: 0, guests: 0, guestSales: 0 };
           let any = false;
           l.storeCodes.forEach(code => {
             const t = totals[code];
@@ -9604,9 +9606,11 @@ function buildAIContext(report, fallbackEmployeesByStore, history, weeklyHistory
             rolled.hours += t.hours || 0;
             rolled.haircuts += t.haircuts || 0;
             rolled.otherServices += t.otherServices || 0;
+            rolled.guests += t.guests || 0;
+            rolled.guestSales += t.guestSales || 0;
           });
           const rolledSales = rolled.service + rolled.retail;
-          const avgTicket = rolled.haircuts > 0 ? rolledSales / rolled.haircuts : null;
+          const avgTicket = avgTicketOf({ sales: rolledSales, haircuts: rolled.haircuts, guests: rolled.guests, guestSales: rolled.guestSales });
           const opc = rolled.haircuts > 0 ? rolled.otherServices / rolled.haircuts : null;
           if (any) leaderLines.push(`  ${l.name} — Sales $${Math.round(rolledSales)}, Avg Ticket ${avgTicket != null ? `$${avgTicket.toFixed(2)}` : 'n/a'}, Color $${Math.round(rolled.color)}, Retail $${Math.round(rolled.retail)}, Other Services $${Math.round(rolled.otherServices)}, OPC ${opc != null ? opc.toFixed(2) : 'n/a'}, Hours ${Math.round(rolled.hours)}, Cuts ${Math.round(rolled.haircuts)}`);
         });

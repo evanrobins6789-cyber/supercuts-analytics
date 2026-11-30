@@ -10,7 +10,19 @@
 // an uploaded weekly report if its whole range sits inside the query range;
 // any day already covered by SOME weekly report is skipped from the daily
 // (Sales-Accrual/Attendance) bucket either way, so nothing is ever counted twice.
-export const EMPTY_RANGE_TOTALS = { service: 0, retail: 0, color: 0, hours: 0, giftCards: 0, haircuts: 0, signatureS: 0, signatureSCount: 0, bottles: 0, otherServices: 0, colorTicketCount: 0, colorTicketsWithRetail: 0, signatureTicketCount: 0, signatureTicketsWithRetail: 0 };
+export const EMPTY_RANGE_TOTALS = { service: 0, retail: 0, color: 0, hours: 0, giftCards: 0, haircuts: 0, signatureS: 0, signatureSCount: 0, bottles: 0, otherServices: 0, colorTicketCount: 0, colorTicketsWithRetail: 0, signatureTicketCount: 0, signatureTicketsWithRetail: 0, guests: 0, guestSales: 0 };
+
+// Average Ticket = sales ÷ guests (2026-11-30: Lisa caught that it was sales ÷
+// cuts, which overstates it since not every guest gets a cut). Guests =
+// distinct Sales-Accrual invoices; guestSales = the sales on those invoices,
+// so a range that only partly has invoice data averages over the part that
+// does. Falls back to sales ÷ cuts where there's no guest count at all (the
+// live Stylist Report, and history uploaded before 2026-11-30 until it's
+// re-uploaded). The single place this formula lives.
+export function avgTicketOf({ sales, haircuts, guests, guestSales }) {
+  if (guests > 0) return guestSales / guests;
+  return haircuts > 0 ? sales / haircuts : null;
+}
 
 // `products` is deliberately NOT part of the EMPTY_RANGE_TOTALS constant
 // above — that object gets shallow-copied (`{ ...EMPTY_RANGE_TOTALS }`) once
@@ -33,6 +45,8 @@ export function addRangeInto(target, src) {
   target.colorTicketsWithRetail += src.colorTicketsWithRetail || 0;
   target.signatureTicketCount += src.signatureTicketCount || 0;
   target.signatureTicketsWithRetail += src.signatureTicketsWithRetail || 0;
+  target.guests = (target.guests || 0) + (src.guests || 0);
+  target.guestSales = (target.guestSales || 0) + (src.guestSales || 0);
   if (src.products) {
     Object.entries(src.products).forEach(([name, v]) => {
       if (!target.products[name]) target.products[name] = { qty: 0, amount: 0 };
@@ -81,7 +95,7 @@ export function expandDateRangeDays(start, end) {
 // recomputing tsth/cpc/rpc from those sums — never averaging ratios.
 export function mergeEmployeesInto(targetMap, employees) {
   employees.forEach(e => {
-    if (!targetMap[e.name]) targetMap[e.name] = { name: e.name, sales: 0, colorSales: 0, retail: 0, haircuts: 0, totalHours: 0, signatureS: 0, signatureSCount: 0, otherServices: 0 };
+    if (!targetMap[e.name]) targetMap[e.name] = { name: e.name, sales: 0, colorSales: 0, retail: 0, haircuts: 0, totalHours: 0, signatureS: 0, signatureSCount: 0, otherServices: 0, guests: 0, guestSales: 0 };
     const t = targetMap[e.name];
     t.sales += e.sales || 0;
     t.colorSales += e.colorSales || 0;
@@ -91,6 +105,8 @@ export function mergeEmployeesInto(targetMap, employees) {
     t.signatureS += e.signatureS || 0;
     t.signatureSCount += e.signatureSCount || 0;
     t.otherServices += e.otherServices || 0;
+    t.guests = (t.guests || 0) + (e.guests || 0);
+    t.guestSales = (t.guestSales || 0) + (e.guestSales || 0);
   });
 }
 
@@ -101,7 +117,7 @@ export function finalizeEmployee(e) {
     cpc: e.haircuts > 0 ? e.colorSales / e.haircuts : null,
     rpc: e.haircuts > 0 ? e.retail / e.haircuts : null,
     opc: e.haircuts > 0 ? e.otherServices / e.haircuts : null,
-    avgTicket: e.haircuts > 0 ? e.sales / e.haircuts : null,
+    avgTicket: avgTicketOf(e),
     cph: e.totalHours > 0 ? e.haircuts / e.totalHours : null,
   };
 }
@@ -138,8 +154,10 @@ export function getRangeTotals(history, weeklyHistory, startISO, endISO) {
       // counts, or a product breakdown at all. Pulling those straight from
       // the daily Sales-Accrual record here can't double-count anything,
       // since the weekly source's contribution to them is always zero.
-      if (r.signatureS || r.signatureSCount || r.bottles || r.colorTicketCount || r.signatureTicketCount) {
-        addTo(r.code, { signatureS: r.signatureS, signatureSCount: r.signatureSCount, bottles: r.bottles, colorTicketCount: r.colorTicketCount, colorTicketsWithRetail: r.colorTicketsWithRetail, signatureTicketCount: r.signatureTicketCount, signatureTicketsWithRetail: r.signatureTicketsWithRetail });
+      // Guests/guestSales too: Avg Ticket on a Stylist Report week then
+      // comes from the Sales-Accrual invoices (both halves from one source).
+      if (r.signatureS || r.signatureSCount || r.bottles || r.colorTicketCount || r.signatureTicketCount || r.guests) {
+        addTo(r.code, { signatureS: r.signatureS, signatureSCount: r.signatureSCount, bottles: r.bottles, colorTicketCount: r.colorTicketCount, colorTicketsWithRetail: r.colorTicketsWithRetail, signatureTicketCount: r.signatureTicketCount, signatureTicketsWithRetail: r.signatureTicketsWithRetail, guests: r.guests, guestSales: r.guestSales });
       }
       if (r.products && Object.keys(r.products).length) {
         addTo(r.code, { products: r.products });
@@ -152,8 +170,8 @@ export function getRangeTotals(history, weeklyHistory, startISO, endISO) {
       }
       if (r.employees && Object.keys(r.employees).length) {
         const sigOnly = Object.entries(r.employees)
-          .filter(([, v]) => v.signatureS || v.signatureSCount)
-          .map(([name, v]) => ({ name, signatureS: v.signatureS, signatureSCount: v.signatureSCount }));
+          .filter(([, v]) => v.signatureS || v.signatureSCount || v.guests)
+          .map(([name, v]) => ({ name, signatureS: v.signatureS, signatureSCount: v.signatureSCount, guests: v.guests, guestSales: v.guestSales }));
         if (sigOnly.length) {
           if (!employeesByStore[r.code]) employeesByStore[r.code] = {};
           mergeEmployeesInto(employeesByStore[r.code], sigOnly);
@@ -206,7 +224,9 @@ export function historyTotalsToReportShape(t) {
     cpc: haircuts > 0 ? (t.color || 0) / haircuts : null,
     rpc: haircuts > 0 ? retail / haircuts : null,
     opc: haircuts > 0 ? (t.otherServices || 0) / haircuts : null,
-    avgTicket: haircuts > 0 ? sales / haircuts : null,
+    guests: t?.guests || 0,
+    guestSales: t?.guestSales || 0,
+    avgTicket: avgTicketOf({ sales, haircuts, guests: t?.guests || 0, guestSales: t?.guestSales || 0 }),
     cph: hours > 0 ? haircuts / hours : null,
     // Retail Attach % — color tickets that also carry a retail item, from
     // real per-invoice linkage (see parseSalesAccrualFile's Invoice No
@@ -246,6 +266,8 @@ export function rollupRows(rows) {
   const totalColorTicketsWithRetail = sum('colorTicketsWithRetail');
   const totalSignatureTickets = sum('signatureTicketCount');
   const totalSignatureTicketsWithRetail = sum('signatureTicketsWithRetail');
+  const totalGuests = sum('guests');
+  const totalGuestSales = sum('guestSales');
   return {
     sales: totalSales,
     totalHours,
@@ -260,7 +282,9 @@ export function rollupRows(rows) {
     cpc: totalHaircuts > 0 ? totalColor / totalHaircuts : null,
     rpc: totalHaircuts > 0 ? totalRetail / totalHaircuts : null,
     opc: totalHaircuts > 0 ? totalOther / totalHaircuts : null,
-    avgTicket: totalHaircuts > 0 ? totalSales / totalHaircuts : null,
+    guests: totalGuests,
+    guestSales: totalGuestSales,
+    avgTicket: avgTicketOf({ sales: totalSales, haircuts: totalHaircuts, guests: totalGuests, guestSales: totalGuestSales }),
     cph: totalHours > 0 ? totalHaircuts / totalHours : null,
     colorTicketCount: totalColorTickets,
     colorTicketsWithRetail: totalColorTicketsWithRetail,

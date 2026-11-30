@@ -128,10 +128,10 @@ export function rollup(employees) {
     cpc: totalHaircuts > 0 ? totalColor / totalHaircuts : null,
     rpc: totalHaircuts > 0 ? totalRetail / totalHaircuts : null,
     opc: totalHaircuts > 0 ? totalOther / totalHaircuts : null,
-    // "Average Ticket" — the average amount a customer spends per visit.
-    // Same customer-count convention as CPC/RPC/OPC (haircuts stands in for
-    // a visit/ticket — there's no separate per-transaction ID in either
-    // source export to count real tickets against).
+    // "Average Ticket" — the average amount a guest spends per visit. The
+    // live Stylist Report has no guest/invoice count, so this one still uses
+    // haircuts. Sales-Accrual history uses real guests (Invoice No) instead;
+    // see avgTicketOf in metrics.js.
     avgTicket: totalHaircuts > 0 ? totalSales / totalHaircuts : null,
     cph: totalHours > 0 ? totalHaircuts / totalHours : null,
   };
@@ -1020,11 +1020,11 @@ export async function parseSalesAccrualFile(file) {
     const invoiceNo = col.invoice !== -1 ? cellText(row[col.invoice]) : '';
 
     const key = `${code}|${isoDate}`;
-    if (!daily.has(key)) daily.set(key, { code, date: isoDate, service: 0, retail: 0, color: 0, giftCards: 0, haircuts: 0, signatureS: 0, signatureSCount: 0, bottles: 0, otherServices: 0, colorTicketCount: 0, colorTicketsWithRetail: 0, signatureTicketCount: 0, signatureTicketsWithRetail: 0, employees: {}, products: {}, extras: {}, colorItems: {} });
+    if (!daily.has(key)) daily.set(key, { code, date: isoDate, service: 0, retail: 0, color: 0, giftCards: 0, haircuts: 0, signatureS: 0, signatureSCount: 0, bottles: 0, otherServices: 0, colorTicketCount: 0, colorTicketsWithRetail: 0, signatureTicketCount: 0, signatureTicketsWithRetail: 0, invoices: new Set(), guestSales: 0, employees: {}, products: {}, extras: {}, colorItems: {} });
     const rec = daily.get(key);
     const employeeFor = name => {
       if (!name) return null;
-      if (!rec.employees[name]) rec.employees[name] = { sales: 0, colorSales: 0, haircuts: 0, retail: 0, signatureS: 0, signatureSCount: 0, otherServices: 0 };
+      if (!rec.employees[name]) rec.employees[name] = { sales: 0, colorSales: 0, haircuts: 0, retail: 0, signatureS: 0, signatureSCount: 0, otherServices: 0, invoices: new Set(), guestSales: 0 };
       return rec.employees[name];
     };
     // "Other Services" — a non-retail, non-gift-card item that isn't Color,
@@ -1081,6 +1081,18 @@ export async function parseSalesAccrualFile(file) {
       rec.products[itemName].qty += qty;
       rec.products[itemName].amount += amount;
     };
+    // Guest count for Average Ticket (2026-11-30, Lisa): one invoice = one
+    // guest visit. Every non-gift-card row with an Invoice No counts toward
+    // its store/day (and the person on the row); `guestSales` is the sales on
+    // those rows only, so Avg Ticket = guestSales / guests never divides
+    // sales from invoice-less rows by a guest count that doesn't include them.
+    const countGuest = name => {
+      if (!invoiceNo) return;
+      rec.invoices.add(invoiceNo);
+      rec.guestSales += amount;
+      const emp = employeeFor(name);
+      if (emp) { emp.invoices.add(invoiceNo); emp.guestSales += amount; }
+    };
 
     if (hasExactTypes) {
       const itemType = cellText(row[col.itemType]).trim();
@@ -1092,6 +1104,7 @@ export async function parseSalesAccrualFile(file) {
         addRetail(soldBy || stylist);
         addProduct();
         markInvoice(invoiceNo, code, isoDate, false, false, true);
+        countGuest(soldBy || stylist);
       } else {
         rec.service += amount;
         const category = col.itemCategory !== -1 ? cellText(row[col.itemCategory]) : '';
@@ -1114,6 +1127,7 @@ export async function parseSalesAccrualFile(file) {
         if (!isColor && !isHaircut && !isSignature) { rec.otherServices += amount; addExtra(); }
         addService(stylist, isColor, isHaircut, isSignature);
         markInvoice(invoiceNo, code, isoDate, isColor, isSignature, false);
+        countGuest(stylist);
       }
     } else {
       // Older export without Item Type/Category — fall back to name-based heuristics.
@@ -1122,6 +1136,7 @@ export async function parseSalesAccrualFile(file) {
         rec.retail += amount;
         addRetail(soldBy || stylist);
         markInvoice(invoiceNo, code, isoDate, false, false, true);
+        countGuest(soldBy || stylist);
       } else {
         rec.service += amount;
         const isColor = isColorItem(itemName);
@@ -1133,6 +1148,7 @@ export async function parseSalesAccrualFile(file) {
         if (!isColor && !isHaircut && !isSignature) { rec.otherServices += amount; addExtra(); }
         addService(stylist, isColor, isHaircut, isSignature);
         markInvoice(invoiceNo, code, isoDate, isColor, isSignature, false);
+        countGuest(stylist);
       }
     }
   }
@@ -1173,12 +1189,16 @@ export async function parseSalesAccrualFile(file) {
     colorTicketsWithRetail: r.colorTicketsWithRetail,
     signatureTicketCount: r.signatureTicketCount,
     signatureTicketsWithRetail: r.signatureTicketsWithRetail,
+    guests: r.invoices.size,
+    guestSales: Math.round(r.guestSales * 100) / 100,
     employees: Object.entries(r.employees).map(([name, v]) => ({
       name, sales: Math.round(v.sales * 100) / 100, colorSales: Math.round(v.colorSales * 100) / 100,
       haircuts: Math.round(v.haircuts * 100) / 100, retail: Math.round(v.retail * 100) / 100,
       signatureS: Math.round(v.signatureS * 100) / 100,
       signatureSCount: Math.round(v.signatureSCount * 100) / 100,
       otherServices: Math.round(v.otherServices * 100) / 100,
+      guests: v.invoices.size,
+      guestSales: Math.round(v.guestSales * 100) / 100,
     })),
     products: Object.fromEntries(
       Object.entries(r.products).map(([name, v]) => [name, { qty: Math.round(v.qty * 100) / 100, amount: Math.round(v.amount * 100) / 100 }])
@@ -1261,10 +1281,11 @@ export function mergeSalesIntoHistory(history, salesRecords) {
       ...existing, service: r.service, retail: r.retail, color: r.color, giftCards: r.giftCards, haircuts: r.haircuts, signatureS: r.signatureS, signatureSCount: r.signatureSCount, bottles: r.bottles, otherServices: r.otherServices,
       colorTicketCount: r.colorTicketCount, colorTicketsWithRetail: r.colorTicketsWithRetail,
       signatureTicketCount: r.signatureTicketCount, signatureTicketsWithRetail: r.signatureTicketsWithRetail,
+      guests: r.guests || 0, guestSales: r.guestSales || 0,
       products: r.products || {},
       extras: r.extras || {},
       colorItems: r.colorItems || {},
-      employees: mergeEmployeeFields(existing.employees, r.employees || [], ['sales', 'colorSales', 'haircuts', 'retail', 'signatureS', 'signatureSCount', 'otherServices']),
+      employees: mergeEmployeeFields(existing.employees, r.employees || [], ['sales', 'colorSales', 'haircuts', 'retail', 'signatureS', 'signatureSCount', 'otherServices', 'guests', 'guestSales']),
     };
   });
   return next;

@@ -162,12 +162,15 @@ const FIELD_GROUP = {
   daysWorked: 'days', prodHours: 'hours', nonProdHours: 'hours',
   signatureS: 'sigAmt', signatureSCount: 'sigCount',
   haircuts: 'cuts', bottles: 'bottles',
+  // Avg Ticket = guestSales ÷ guests: scaled like sales and cuts so the
+  // faked ticket moves the same way the old sales ÷ cuts one did.
+  guests: 'cuts', guestSales: 'service',
   hours: 'hours', totalHours: 'hours',
   colorTicketCount: 'colorTix', colorTicketsWithRetail: 'colorAttach',
   signatureTicketCount: 'sigTix', signatureTicketsWithRetail: 'sigAttach',
 };
 const ATTACH_PAIRS = [['colorTicketsWithRetail', 'colorTicketCount'], ['signatureTicketsWithRetail', 'signatureTicketCount']];
-const COUNT_FIELDS = new Set(['tipCount', 'daysWorked', 'giftCardCount', 'haircuts', 'bottles', 'signatureSCount', 'colorTicketCount', 'colorTicketsWithRetail', 'signatureTicketCount', 'signatureTicketsWithRetail']);
+const COUNT_FIELDS = new Set(['tipCount', 'daysWorked', 'giftCardCount', 'haircuts', 'guests', 'bottles', 'signatureSCount', 'colorTicketCount', 'colorTicketsWithRetail', 'signatureTicketCount', 'signatureTicketsWithRetail']);
 
 const COMPANY_TILT = {
   hours: 1.1, cuts: 0.8, service: 0.84, retail: 0.7, color: 0.9, other: 1, bottles: 0.7,
