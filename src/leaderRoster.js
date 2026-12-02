@@ -11,7 +11,6 @@ export const LEADER_ROSTER_SECTIONS = [
     leaders: [
       { name: "Amber Vines", storeCodes: ["80591", "81142", "80618", "80694"] },
       { name: "Katie Ingram", storeCodes: ["82025", "82267", "80212", "81038", "8844", "81772"] },
-      { name: "Laura Kenney", storeCodes: ["81516", "82183", "80180", "80014", "81098"] },
       { name: "Lia Koutsikos", storeCodes: ["80577", "82993", "80651", "8150"] },
       { name: "Lisa Hair", storeCodes: ["80948", "80147", "81673", "82818", "80667", "80719"] },
       { name: "Nicole Klink", storeCodes: ["80554", "80756", "8900", "80711"] },
