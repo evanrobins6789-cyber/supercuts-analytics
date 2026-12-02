@@ -10630,7 +10630,10 @@ const REPORT_LABELS = [
 ];
 
 function checkForReports() {
-  REPORT_LABELS.forEach(({ label, type, body }) => processLabel(label, type, body));
+  REPORT_LABELS.forEach(({ label, type, body }) => {
+    try { processLabel(label, type, body); } catch (err) { notifyFailure(label, '(whole label)', err.message); }
+  });
+  sendFailureSummary();
 }
 
 function processLabel(labelName, type, body) {
@@ -10724,12 +10727,27 @@ function sendToWebhook(message, type, labelName, fileName, contentBase64, extra)
   }
 }
 
+// Failures are collected and sent as ONE email at the end of the run (Gmail
+// lets a script send only ~100 emails a day; one email per failed order used
+// that up and then stopped the whole run). Each failure is also logged, so
+// it shows in the Executions log even if the email can't be sent.
+const FAILURES = [];
 function notifyFailure(labelName, fileName, detail) {
-  MailApp.sendEmail(
-    Session.getActiveUser().getEmail(),
-    \`Supercuts report upload failed — \${labelName}\`,
-    \`The file "\${fileName}" from a "\${labelName}" email could not be uploaded.\\n\\nDetails: \${detail}\\n\\nThe email is left unread so it retries automatically next run — check it manually if this keeps happening.\`
-  );
+  console.log(\`FAILED [\${labelName}] \${fileName}: \${detail}\`);
+  FAILURES.push(\`• [\${labelName}] "\${fileName}"\\n  \${detail}\`);
+}
+
+function sendFailureSummary() {
+  if (!FAILURES.length) return;
+  try {
+    MailApp.sendEmail(
+      Session.getActiveUser().getEmail(),
+      \`Supercuts report upload: \${FAILURES.length} failed\`,
+      \`These emails could not be uploaded. They are left unread, so they retry automatically next run; check them if this keeps happening.\\n\\n\${FAILURES.join('\\n\\n')}\`
+    );
+  } catch (err) {
+    console.log('Could not send the failure email: ' + err.message);
+  }
 }`;
 
   return (

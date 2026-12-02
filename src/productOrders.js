@@ -55,17 +55,24 @@ function dateISO(text) {
 // Store: the store's own Gmail the order was sent to carries its number
 // (supercutavondale80793@gmail.com); otherwise the "HI Avondale Supercuts"
 // greeting's name.
+// 2026-12-01: addresses aren't all "supercut<name><code>@" (Trexlertown is
+// super82831@gmail.com), so any address whose name ends in a known store
+// code counts. The greeting can be cut short ("HI TREXLERTOWN SUPER").
 export function storeFromOrder(text, to) {
-  const re = /supercuts?[a-z.]*?(\d{5})@/i;
-  const m = String(to || '').match(re) || String(text || '').match(re);
-  if (m && STORE_CODE_TO_NAME[m[1]]) return m[1];
+  const codes = [];
+  const re = /([a-z.]*?)(\d{4,5})@/gi;
+  for (const src of [String(to || ''), String(text || '')]) {
+    let m;
+    while ((m = re.exec(src))) if (STORE_CODE_TO_NAME[m[2]]) codes.push(m[2]);
+    if (codes.length) return codes[0];
+  }
   const g = String(text || '').match(/^\s*hi\s+(.+?),?\s*$/im);
   if (g) {
-    const name = g[1].replace(/supercuts?/i, '').replace(/[^\w\s.'-]/g, '').trim();
+    const name = g[1].replace(/\bsuper\w*/i, '').replace(/[^\w\s.'-]/g, '').trim();
     const code = name && getCodeForStoreName(name);
     if (code) return code;
   }
-  return m ? m[1] : null;
+  return null;
 }
 
 // CosmoProf order confirmation → { orderNo, date, code, shipTo, lines, subtotal, tax, shipping, total }.
@@ -160,13 +167,18 @@ function parseOrderBody(body, { to, subject, receivedISO }) {
 // Anything not recognized is "other", so it gets looked at.
 const COLOR_RE = /\b(developer|lightener|bleach|toner|demi|demi-permanent|permanent (hair)?colou?r|hair ?colou?r|colou?r cream|high ?lift|gloss|cover ?up|blonding|decolorizing|tint)\b/i;
 const NOT_COLOR_RE = /\b(shampoo|conditioner|mask|protect|care|spray|treatment)\b/i;
-const OTHER_RE = /\b(barbicide|disinfect\w*|sanitiz\w*|cleaner|cleaning|wipes?|strips?|wax(ing)?|glove|foils?|capes?|towels?|neck ?(strip|duster)|duster|clipper|trimmer|blade|razor|shaver|combs?|brush(es)?|scissors?|shears?|dryer|flat ?iron|curling|spray bottle|bottle|apron|bowl|cotton|paper|tissue|cups?|trash|bags?|batter(y|ies)|light ?bulb|mirror|chair|broom|mop|soap|hand ?sanitizer|clip(s)?|pins?|elastics?|rubber band|spatula|applicator|tape|label|receipt|first aid|bandage)\b/i;
-const OTHER_BRANDS_RE = /^(king research|clean\s*\+\s*easy|scalpmaster|marianna|burmax|andis|wahl|babyliss|conair|oster|graham|dukal|soft n style|diane|denman|olivia garden|spornette|framar)/i;
-const PRODUCT_RE = /\b(shampoo|conditioner|co-?wash|mask|treatment|leave-?in|serum|oil|spray|hairspray|mist|gel|pomade|paste|clay|cream|wax stick|mousse|foam|balm|tonic|lotion|taffy|texture|styling|styler|putty|fiber|gum|shine|primer|detangler|dry shampoo|volumizer|thickening|scalp)\b/i;
+const OTHER_RE = /\b(barbicide|disinfect\w*|sanitiz\w*|cleaner|cleaning|wipes?|wax(ing)? strips?|strips?|waxing|wax (warmer|beads?|pots?|kit)|hard wax|soft wax|glove|foils?|capes?|towels?|neck ?(strip|duster)|duster|clipper|trimmer|blade|razor|shaver|combs?|brush(es)?|scissors?|shears?|dryer|flat ?iron|curling|spray bottle|bottle|apron|bowl|cotton|paper|tissue|cups?|trash|bags?|batter(y|ies)|light ?bulb|mirror|chair|broom|mop|soap|hand ?sanitizer|clip(s)?|pins?|elastics?|rubber band|spatula|applicator|tape|label|receipt|first aid|bandage)\b/i;
+const OTHER_BRANDS_RE = /^(king research|clean\s*\+\s*easy|scalpmaster|marianna|burmax|andis|wahl|babyliss|conair|oster|graham|dukal|soft n style|diane|denman|olivia garden|spornette)/i;
+const PRODUCT_RE = /\b(shampoo|conditioner|co-?wash|mask|treatment|leave-?in|serum|oil|spray|hairspray|mist|gel|pomade|paste|clay|cream|wax stick|mousse|foam|balm|tonic|lotion|taffy|texture|styling|styler|putty|fiber|gum|shine|primer|detangler|dry shampoo|volumizer|thickening|scalp|wax|powder|custard|jelly|curl|coil|grooming|edge control)\b/i;
 const PRODUCT_BRANDS_RE = /^(kenra|john paul mitchell|paul mitchell|redken|matrix|biolage|joico|pureology|american crew|tigi|bed head|nioxin|sexy hair|tea tree|awapuhi|amika|moroccanoil|olaplex|aveda|rusk|chi\b|sebastian|kms|goldwell|davines|bumble|living proof|it'?s a 10|r\+co|verb|k18|loreal|l'or[eé]al)/i;
+
+// Color supplies count toward color (user, 2026-12-01): foils, stain guards /
+// barrier creams, tint brushes, and Framar (a color-tools brand).
+const COLOR_SUPPLY_RE = /\b(foils?|dye defender|stain (guard|remover|protector)|barrier cream|tint brush(es)?|colou?r(ing)? brush(es)?|tint bowls?|colou?r bowls?)\b/i;
 
 export function classifyOrderItem({ brand, name, color }) {
   const text = `${name || ''}`;
+  if (COLOR_SUPPLY_RE.test(text) || /^framar/i.test(brand || '')) return 'color';
   if (color || (COLOR_RE.test(text) && !NOT_COLOR_RE.test(text))) return 'color';
   if (OTHER_BRANDS_RE.test(brand || '')) return 'other';
   // A hair care brand's styling item ("American Crew Fiber", "… Wax") is product.
