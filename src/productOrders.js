@@ -71,9 +71,35 @@ export function storeFromOrder(text, to) {
 // CosmoProf order confirmation → { orderNo, date, code, shipTo, lines, subtotal, tax, shipping, total }.
 // Each item block reads: brand / name / [Size: …] / [Color: …] / SKU: … /
 // "$9.94 1 item(s)" / "$9.94". Lines that are only links or images are skipped.
+// Tries the plain-text part first, then the HTML. 2026-12-01: real emails'
+// plain-text part has "item(s)" in its boilerplate ("To get your item(s) to
+// you ASAP") but not the item lines in a shape we read, so every order was
+// rejected; checking for "item(s)" alone wasn't enough to pick a source.
 export function parseCosmoProfOrder({ text, html, to, subject, receivedISO }) {
-  let body = String(text || '');
-  if (!/item\(s\)/i.test(body) && html) body = htmlToText(html);
+  const sources = [];
+  if (text && String(text).trim()) sources.push(['text', String(text)]);
+  if (html && String(html).trim()) sources.push(['html', htmlToText(html)]);
+  // Whichever part yields more item lines wins (text on a tie).
+  let best = null;
+  for (const [, body] of sources) {
+    const order = parseOrderBody(body, { to, subject, receivedISO });
+    if (order && (!best || order.lines.length > best.lines.length)) best = order;
+  }
+  if (best) return best;
+  // Say what was received, so the failure email shows what to fix.
+  const peek = sources.map(([name, body]) => {
+    const flat = body.replace(/\s+/g, ' ').trim();
+    const at = flat.search(/\$[\d,]+\.\d{2}/);
+    return `${name} (${flat.length} chars): "${flat.slice(Math.max(0, at - 150), Math.max(0, at - 150) + 400)}"`;
+  }).join(' | ') || 'empty email body';
+  throw new Error(`No order lines found in this email (expected "$price N item(s)" lines). Received ${peek}`);
+}
+
+function parseOrderBody(body, { to, subject, receivedISO }) {
+  // "$9.94 / 1 / item(s) / $9.94" in any mix of line breaks, tabs or spaces
+  // → "$9.94 1 item(s)" on its own line, then the line total on the next.
+  body = String(body || '').replace(/(\$[\d,]+\.\d{2})\s*(?:x\s*)?(\d+)\s*item\s*\(s\)[ \t ]*(\$[\d,]+\.\d{2})?/gi,
+    (m, p, q, t) => `\n${p} ${q} item(s)\n${t || ''}\n`);
   const raw = body.split(/\r?\n/).map(l => l.replace(/\s+/g, ' ').trim())
     .filter(l => l && !/^<?https?:\/\//i.test(l) && !/^\[image:/i.test(l) && !/^<[^>]*>$/.test(l));
   // The HTML version splits "Size:" / "3.4 fl oz" and "$9.94" / "1" /
@@ -117,7 +143,7 @@ export function parseCosmoProfOrder({ text, html, to, subject, receivedISO }) {
     items.push(item);
     blockStart = totalLine != null ? i + 2 : i + 1;
   }
-  if (!items.length) throw new Error('No order lines found in this email (expected "$price N item(s)" lines).');
+  if (!items.length) return null;
   return {
     vendor: 'CosmoProf', orderNo, date, code: storeFromOrder(body, to), shipTo,
     lines: items,
