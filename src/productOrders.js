@@ -189,6 +189,57 @@ export function classifyOrderItem({ brand, name, color }) {
   return 'other';
 }
 
+// ─── Tools (superflag) ──────────────────────────────────────────────────────
+// User (2026-12-01): any tool ordered is a superflag. Tools = equipment:
+// clippers, trimmers, shavers, shears, razors, blades, dryers, irons. A tool
+// brand's sprays/oils/cleaners (Andis Cool Care) aren't tools.
+const TOOL_RE = /\b(clippers?|trimmers?|shavers?|shears?|scissors?|thinners?|thinning|razors?|blades?|dryers?|blow ?dryer|diffuser|flat ?irons?|curling (irons?|wands?)|straighten\w*|hot comb|outliner|detailer|t-?outliner|foil shaver)\b/i;
+const TOOL_BRAND_RE = /^(andis|wahl|babyliss|oster|jrl|stylecraft|gamma|panasonic|remington)/i;
+const NOT_TOOL_RE = /\b(spray|oil|lube|lubricant|cleaner|clean|disinfect\w*|wash|cool care|cleanse|guards?|comb attachment)\b/i;
+export function isToolItem({ brand, name, kind }) {
+  if (kind === 'color' || kind === 'product') return false;
+  const text = `${name || ''}`;
+  if (NOT_TOOL_RE.test(text)) return false;
+  return TOOL_RE.test(text) || TOOL_BRAND_RE.test(brand || '');
+}
+
+// ─── Not usually sold ───────────────────────────────────────────────────────
+// User (2026-12-01): track products a store ordered that it doesn't usually
+// sell. "Usually sold" = the store's own register (Sales-Accrual item names)
+// sold it in the NOT_SOLD_DAYS before the order. CosmoProf and the POS name
+// things differently ("Tea Tree Special Shampoo" vs "Tea Tree Special
+// Shampoo (10.14_fl_oz)"), so names are compared as word sets. Back-bar sizes
+// (a liter, 16 oz+) are for use in the salon, not for sale, so they're skipped.
+export const NOT_SOLD_DAYS = 90;
+const STOP = new Set(['the', 'and', 'for', 'with', 'hair', 'of', 'a', 'oz', 'fl', 'ml', 'professional', 'systems', 'by']);
+export function nameWords(s) {
+  return String(s || '').toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\d+(\.\d+)?\s*_?(fl\.?|oz\.?|ml|l|liter|litre|g)\b/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ').split(' ').filter(w => w.length > 1 && !STOP.has(w) && !/^\d+$/.test(w));
+}
+export function isBackbar({ size, name }) {
+  const t = `${size || ''} ${name || ''}`.toLowerCase();
+  if (/\b(liter|litre|gallon|backbar|back bar)\b/.test(t)) return true;
+  const oz = t.match(/(\d+(?:\.\d+)?)\s*(?:fl\.?\s*)?oz/);
+  return !!oz && Number(oz[1]) >= 16;
+}
+// Does one of the store's sold item names match this ordered line?
+export function matchesSold(line, soldWordSets) {
+  const nw = nameWords(line.name);
+  if (!nw.length) return true; // nothing to compare: don't flag
+  const nSet = new Set(nw);
+  const bSet = new Set([...nw, ...nameWords(line.brand)]);
+  return soldWordSets.some(sw => {
+    if (!sw.length) return false;
+    if (sw.every(w => bSet.has(w))) return true;          // POS name inside the order's brand + name
+    if (nw.every(w => sw.includes(w))) return true;       // order name inside the POS name
+    const inter = sw.filter(w => nSet.has(w)).length;
+    return inter / new Set([...sw, ...nw]).size >= 0.6;
+  });
+}
+const addDays = (iso, n) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+
 // ─── Budget periods + flags ─────────────────────────────────────────────────
 const pad = n => String(n).padStart(2, '0');
 const lastDay = (y, m) => new Date(y, m, 0).getDate(); // m 1-12
@@ -217,15 +268,19 @@ export function analyzeOrders(orders, history, weeklyHistory, start, end, todayI
     if (!o?.date || !o.code || o.date < start || o.date > end) return;
     const p = orderBudgetPeriod(o.date);
     const k = `${o.code}|${p.key}`;
-    if (!groups[k]) groups[k] = { code: o.code, period: p, orders: [], product: 0, color: 0, other: 0, otherLines: [] };
+    if (!groups[k]) groups[k] = { code: o.code, period: p, orders: [], product: 0, color: 0, other: 0, otherLines: [], toolLines: [], productLines: [] };
     const g = groups[k];
     g.orders.push(o);
     (o.lines || []).forEach(l => {
       g[l.kind] = (g[l.kind] || 0) + (l.amount || 0);
-      if (l.kind === 'other') g.otherLines.push({ ...l, orderNo: o.orderNo, date: o.date });
+      const at = { ...l, orderNo: o.orderNo, date: o.date };
+      if (isToolItem(l)) g.toolLines.push(at);
+      else if (l.kind === 'other') g.otherLines.push(at);
+      if (l.kind === 'product' && !isBackbar(l)) g.productLines.push(at);
     });
   });
   const totalsCache = {};
+  const soldCache = {};
   const rows = Object.values(groups).map(g => {
     const p = g.period;
     const tk = `${p.salesStart}|${p.salesEnd}`;
@@ -253,10 +308,25 @@ export function analyzeOrders(orders, history, weeklyHistory, start, end, todayI
         }
       }
     }
-    if (row.otherLines.length) f.push(`${row.otherLines.length} item${row.otherLines.length === 1 ? '' : 's'} that aren't product or color (${$(row.other)})`);
+    // Not usually sold: the store's register shows no sale of it in the
+    // NOT_SOLD_DAYS before this half-month. Skipped when the store has no
+    // product sales on file for that window (history not uploaded/loaded).
+    const wStart = addDays(p.start, -NOT_SOLD_DAYS), wEnd = addDays(p.start, -1);
+    const wk = `${wStart}|${wEnd}`;
+    if (!soldCache[wk]) soldCache[wk] = getRangeTotals(history, weeklyHistory, wStart, wEnd);
+    const sold = Object.keys(soldCache[wk][g.code]?.products || {});
+    row.salesKnown = sold.length > 0;
+    const soldSets = sold.map(nameWords);
+    row.notSoldLines = row.salesKnown ? g.productLines.filter(l => !matchesSold(l, soldSets)) : [];
+    row.notSold = r2(row.notSoldLines.reduce((s2, l) => s2 + (l.amount || 0), 0));
+    row.tools = r2(row.toolLines.reduce((s2, l) => s2 + (l.amount || 0), 0));
+    delete row.productLines;
+    if (row.toolLines.length) f.unshift(`TOOLS ORDERED: ${row.toolLines.map(l => `${l.qty} × ${l.brand ? `${l.brand} ` : ''}${l.name}`).join(', ')} (${$(row.tools)})`);
+    if (row.notSoldLines.length) f.push(`${row.notSoldLines.length} product${row.notSoldLines.length === 1 ? '' : 's'} the store hasn't sold in ${NOT_SOLD_DAYS} days (${row.notSoldLines.slice(0, 6).map(l => l.name).join(', ')}${row.notSoldLines.length > 6 ? ', …' : ''})`);
+    if (row.otherLines.length) f.push(`${row.otherLines.length} item${row.otherLines.length === 1 ? '' : 's'} ${row.otherLines.length === 1 ? "that isn't" : "that aren't"} product or color (${$(row.other - row.tools)})`);
     return row;
   });
-  return rows.sort((a, b) => (b.period.start.localeCompare(a.period.start)) || (b.flags.length - a.flags.length) || a.code.localeCompare(b.code));
+  return rows.sort((a, b) => ((b.toolLines.length > 0) - (a.toolLines.length > 0)) || (b.period.start.localeCompare(a.period.start)) || (b.flags.length - a.flags.length) || a.code.localeCompare(b.code));
 }
 
 // Saved shape: lp_orders_YYYY-MM = { orders: { [orderNo]: order } }.

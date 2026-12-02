@@ -2085,3 +2085,55 @@ body { -webkit-tap-highlight-color: rgba(20,42,74,0.12); }
 }
 .sched-store > h3.chart-title { font-family: 'Barlow Condensed', sans-serif; font-size: 26px; font-weight: 700; margin: 4px 0 0; }
 .tab-content > h2.chart-title { font-family: 'Barlow Condensed', sans-serif; font-size: 24px; font-weight: 700; margin: 0; }
+
+/* ─── Loss Prevention → Product Orders (layout redo 2026-12-01) ─────────────
+   Red only for over budget and the tools superflag; everything else grey. */
+.po-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 12px 0 16px; }
+.po-tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; }
+.po-tile-label { font-size: 12px; color: var(--ink-soft); }
+.po-tile-val { font-family: 'IBM Plex Mono', monospace; font-size: 22px; font-weight: 600; color: var(--navy); font-variant-numeric: tabular-nums; }
+.po-tile--super { background: var(--red-deep); border-color: var(--red-deep); }
+.po-tile--super .po-tile-label, .po-tile--super .po-tile-val { color: #fff; }
+
+.po-super { border: 2px solid var(--red-deep); border-radius: 12px; background: #fff; padding: 12px 16px; margin-bottom: 18px; }
+.po-super-title { margin: 0; font-size: 17px; font-weight: 700; color: var(--red-deep); }
+.po-super-hint { margin: 2px 0 8px; font-size: 13px; color: var(--ink-soft); }
+
+.po-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.po-toggle { font-size: 13px; color: var(--ink-soft); display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+
+.po-table td, .po-lines td { vertical-align: middle; }
+.po-row { cursor: pointer; }
+.po-row:hover td { background: var(--paper); }
+.po-row--super td:first-child { box-shadow: inset 4px 0 0 var(--red-deep); }
+.po-store { display: block; font-weight: 600; color: var(--navy); }
+.po-period { display: block; font-size: 12px; color: var(--ink-soft); }
+.po-r { text-align: right !important; font-variant-numeric: tabular-nums; }
+.po-amt { font-family: 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; }
+
+/* "$412 of $380 108%" on one line, a thin bar under it. */
+.po-cell { display: grid; grid-template-columns: auto auto 1fr; align-items: baseline; column-gap: 6px; min-width: 170px; }
+.po-cell .po-amt { font-weight: 600; color: var(--navy); }
+.po-of { font-size: 12px; color: var(--ink-soft); white-space: nowrap; }
+.po-pct { justify-self: end; font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 600; color: var(--ink-soft); }
+.po-pct.po-over { color: var(--red-deep); }
+.po-bar { grid-column: 1 / -1; height: 4px; background: var(--line); border-radius: 2px; margin-top: 4px; overflow: hidden; }
+.po-bar i { display: block; height: 100%; background: var(--silver); border-radius: 2px; }
+.po-bar i.po-ok { background: var(--green); }
+.po-bar i.po-over { background: var(--red-deep); }
+
+.po-tag { display: inline-block; font-size: 12px; background: var(--paper); color: var(--navy); border: 1px solid var(--line); border-radius: 12px; padding: 1px 8px; margin: 2px 4px 2px 0; white-space: nowrap; }
+.po-tag--over { color: var(--red-deep); border-color: rgba(155,46,46,0.35); }
+.po-tag--super { background: var(--red-deep); color: #fff; border-color: var(--red-deep); font-weight: 600; }
+.po-ok { font-size: 12px; color: var(--green); }
+
+.po-detail td { background: var(--paper); font-size: 13px; }
+.po-detail ul { margin: 4px 0 6px 18px; padding: 0; }
+.po-detail p { margin: 2px 0; }
+.po-subline td { font-size: 13px; background: var(--paper); }
+
+@media (max-width: 640px) {
+  .po-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .po-tile-val { font-size: 18px; }
+  .po-cell { min-width: 140px; }
+}
