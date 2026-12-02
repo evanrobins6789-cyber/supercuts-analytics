@@ -16,7 +16,7 @@ import {
 } from './auth';
 import { SALON_CHECK_MAX_PHOTOS, activeChecklist, checklistItems, visitChecklist, scoreSalonCheck, salonCheckList, salonCheckPhotoPaths } from './salonCheck';
 import { LP_RULES, parseLpSalesFile, parseLpAttendanceFile, parseLpRegisterFile, mergeLpDays, lpMonthPayload, analyzeLp, lpDefaultRange } from './lossPrevention';
-import { ORDER_RULES, analyzeOrders } from './productOrders';
+import { ORDER_RULES, analyzeOrders, classifyOrderItem } from './productOrders';
 import { LEADER_ROSTER_SECTIONS as REAL_LEADER_ROSTER_SECTIONS, getLeaderForStoreCode as realGetLeaderForStoreCode } from './leaderRoster';
 import { isPresenting, initPresenterMode, setPresenterMode, presenterView, fakeLeaderSections, fakePersonName, initViewAsDl, setViewAsDl, isWriteBlocked, PRESENTER_BLOCKED_ERROR } from './presenter';
 import { filterPayload, filterDailyHistory } from './scopeFilter';
@@ -11829,7 +11829,11 @@ export default function App() {
       (res.rows || []).forEach(({ key, payload }) => {
         const kind = key.split('_')[1];
         // lp_orders_ rows hold { orders: { [orderNo]: order } } (src/productOrders.js).
-        if (kind === 'orders') Object.assign(next.orders, payload?.orders || {});
+        // Lines are re-sorted with today's rules, so a classifier change also
+        // applies to orders saved before it.
+        if (kind === 'orders') Object.entries(payload?.orders || {}).forEach(([id, o]) => {
+          next.orders[id] = { ...o, lines: (o.lines || []).map(l => ({ ...l, kind: classifyOrderItem(l) })) };
+        });
         else if (next[kind]) Object.assign(next[kind], payload?.days || {});
       });
       lpRef.current = next;
