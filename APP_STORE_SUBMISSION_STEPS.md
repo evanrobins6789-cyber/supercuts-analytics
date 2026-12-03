@@ -21,9 +21,9 @@ You are helping the owner submit their iPhone app for App Store review and reque
 
 The roster upload in Setup replaces the whole roster, so **do NOT use a roster upload to add one person**. Use SQL instead:
 
-1. **ASK** the owner which store the reviewer should see (one store code, e.g. 80793). The reviewer will see that store's real numbers and staff names as a Manager.
+1. The reviewer gets one store, **Avondale (80793)**, already chosen by the owner. They'll see that store's numbers as a Manager.
 2. Go to `https://supabase.com/dashboard`. Open the project whose ID starts with **`irxqyd`** (NOT the "store-analytics" project or any other). Open **SQL Editor** → **New query**.
-3. Paste and run, with the store code in place of 80793:
+3. Paste and run exactly:
    ```sql
    insert into employees (employee_code, name, phone, role, store_codes, active)
    values ('APPLE-REVIEW', 'Apple Reviewer', null, 'manager', '{80793}', true);
