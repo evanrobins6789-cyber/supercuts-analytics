@@ -151,9 +151,23 @@ function sendAsk_(recipients, subject, content) {
     '<p style="font-size:16px;font-weight:bold;color:#142A4A;margin:0 0 10px;">' + escapeHtml_(content.intro) + '</p>' +
     '<p style="font-size:14px;color:#5A6B80;margin:0;">' + escapeHtml_(content.detail) + '</p>');
   const plain = content.intro + '\n\n' + content.detail;
+  // One failed send (e.g. Gmail's daily sending limit) must not stop the
+  // rest of the list. Failures are logged, then the run is marked failed at
+  // the end so it shows red under Executions and Google emails the owner.
+  const failed = [];
   recipients.forEach(function (r) {
-    GmailApp.sendEmail(r.email, subject, plain, { htmlBody: html, name: FROM_NAME });
+    try {
+      GmailApp.sendEmail(r.email, subject, plain, { htmlBody: html, name: FROM_NAME });
+    } catch (e) {
+      console.log('Could not send "' + subject + '" to ' + r.email + ': ' + e.message);
+      failed.push(r.email + ' (' + e.message + ')');
+    }
   });
+  if (failed.length) {
+    throw new Error('Sent "' + subject + '" to ' + (recipients.length - failed.length) + ' of ' +
+      recipients.length + '. Not sent to: ' + failed.join('; ') +
+      '. Remaining daily email quota: ' + MailApp.getRemainingDailyQuota() + '.');
+  }
 }
 
 function sendSummary_(recipients, subject, content) {
