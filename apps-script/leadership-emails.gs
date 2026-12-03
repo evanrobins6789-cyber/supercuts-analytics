@@ -321,3 +321,15 @@ function escapeHtml_(s) {
     return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
   });
 }
+
+// Run by hand: sends a clearly marked test to everyone on RECIPIENTS, using
+// the same sending code as the real asks. Check the log for the results.
+function sendTestToEveryone() {
+  Logger.log('Daily email quota left before sending: ' + MailApp.getRemainingDailyQuota());
+  sendAsk_(RECIPIENTS, '[TEST] Leadership email check - please ignore', {
+    title: 'Test Email',
+    intro: 'This is a test of the Thursday call emails. No need to reply.',
+    detail: 'If you got this, you will get the Wednesday topics email and the Thursday agenda.',
+  });
+  Logger.log('Sent to all ' + RECIPIENTS.length + '. Quota left: ' + MailApp.getRemainingDailyQuota());
+}
