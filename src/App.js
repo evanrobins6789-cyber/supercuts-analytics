@@ -8,7 +8,7 @@ import {
   buildWeeklyRecord, mergeWeeklyIntoHistory, parseEmployeeAccessFile, parseMasterSalonListFile, parseHsaScheduleFile, downloadWorkbook, readWorkbookGrid,
 } from './parser';
 import {
-  getSession, setSession, clearSession, checkEligible, signUp, logIn, logOut,
+  getSession, setSession, clearSession, checkEligible, signUp, logIn, logOut, deleteAccount,
   loadScoped, loadScopedByPrefix, saveScoped, rosterList, rosterUpload, rosterResetPin, rosterSetPin, rosterUpdate, rosterLoginCounts,
   pointsBalance, pointsAllBalances, pointsTransactions, pointsDeleteTransaction, finalizeGoals,
   pointsRedeem, pointsListRewards, pointsSaveReward, pointsDeleteReward, pointsMarkFulfilled,
@@ -188,6 +188,7 @@ function LoginScreen({ onLoggedIn }) {
               </p>
             </>
           )}
+          <p className="login-privacy"><a href="/privacy.html" target="_blank" rel="noopener noreferrer">Privacy Policy</a></p>
         </div>
       </div>
     </div>
@@ -7702,6 +7703,51 @@ function ReviewCard({ review, employeeMatch, notes, onAddNote, goldComb, onToggl
 const GOLD_CELEBRATION_STARS = ['⭐', '🌟', '⭐', '🌟', '⭐'];
 // Round "back to top" button, shown once the page is scrolled well down
 // (Overview/Employees run 15+ phone screens). Styles: .back-to-top.
+// Footer on every page once logged in: privacy policy link, plus "Delete my
+// login" (App Store guideline 5.1.1(v)). Hidden for the owner (their login
+// can't be deleted; api/auth.js refuses it too) and while viewing as someone
+// else or presenting, so the owner never deletes the wrong account by mistake.
+function AccountFooter({ token, canDelete, onDeleted }) {
+  const [open, setOpen] = useState(false);
+  const [pin, setPin] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const close = () => { setOpen(false); setPin(''); setErr(''); };
+  const submit = async () => {
+    setErr('');
+    setBusy(true);
+    const result = await deleteAccount(token, pin);
+    setBusy(false);
+    if (!result.ok) { setErr(result.error); return; }
+    close();
+    onDeleted();
+  };
+  return (
+    <footer className="account-footer">
+      <a href="/privacy.html" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
+      {canDelete && <>
+        <span aria-hidden="true">·</span>
+        <button type="button" className="link-btn" onClick={() => setOpen(true)}>Delete my login</button>
+      </>}
+      {open && (
+        <div className="account-delete-overlay" role="dialog" aria-modal="true" aria-labelledby="account-delete-title">
+          <div className="account-delete-card">
+            <p id="account-delete-title" className="account-delete-title">Delete your login?</p>
+            <p className="account-delete-text">This removes your PIN and turns off your access to this app on every device. You'll be logged out now. To get access again later, ask your manager or the owner.</p>
+            <input type="password" inputMode="text" autoComplete="current-password" placeholder="Enter your PIN to confirm" value={pin}
+              onChange={e => setPin(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && pin && !busy) submit(); }} />
+            {err && <p className="account-delete-err">{err}</p>}
+            <div className="account-delete-actions">
+              <button type="button" className="btn-ghost" onClick={close} disabled={busy}>Cancel</button>
+              <button type="button" className="btn-primary account-delete-confirm" onClick={submit} disabled={!pin || busy}>{busy ? 'Deleting…' : 'Delete my login'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </footer>
+  );
+}
+
 function BackToTop() {
   const [show, setShow] = useState(false);
   useEffect(() => {
@@ -13786,7 +13832,9 @@ export default function App() {
           />
         )}
       </main>
-      {SHOW_TILLY && <AIChatWidget key={`${presenting ? 'chat-presenting' : 'chat-live'}-${viewing ? viewAs.name : ''}`} report={d.report} fallbackEmployeesByStore={d.fallbackEmployeesByStore} history={d.history} weeklyHistory={d.weeklyHistory} goals={d.goals} reviews={d.reviews} employeeRoster={d.employeeRoster} reviewNotes={d.reviewNotes} goldCombs={d.goldCombs} managers={d.managers} milestoneGoals={d.milestoneGoals} news={d.news} events={events} points={d.pointsSummary} hsaSignups={d.hsaSignups} leases={u.role === 'owner' ? d.leases : null} newsReads={d.newsReads} giftCardHistory={u.role === 'owner' ? d.giftCardHistory : null} lpData={u.role === 'owner' ? (d.lpData || lpData) : null} focusStylists={d.focusStylists} salonChecks={d.salonChecks} salonQuestions={salonQuestions} payTracker={viewing ? viewTeamPayTracker : (payTracker || teamPayTracker)} myNumbersSummary={viewing ? null : myNumbersSummary} extraContext={u.role !== 'owner' ? (canSchedule ? schedTilly : null) : () => [schedTilly(), focusStoresContext(d.focusStores, d.goals, (code, mk) => focusMonthSales(mk)?.[code]?.sales || null, getCurrentMonthRange().end, code => STORE_CODE_TO_NAME[code] || `Store ${code}`), viewing ? '' : couponsContext(couponTilly)].filter(Boolean).join('\n\n')} rankToken={!viewing && (u.role === 'manager' || u.role === 'district_leader') ? currentUser.token : null} />}
+      <AccountFooter token={currentUser.token} canDelete={currentUser.role !== 'owner' && !viewing && !presenting}
+        onDeleted={() => { showToast('Your login was deleted.'); handleLogout(); }} />
+      {SHOW_TILLY &&<AIChatWidget key={`${presenting ? 'chat-presenting' : 'chat-live'}-${viewing ? viewAs.name : ''}`} report={d.report} fallbackEmployeesByStore={d.fallbackEmployeesByStore} history={d.history} weeklyHistory={d.weeklyHistory} goals={d.goals} reviews={d.reviews} employeeRoster={d.employeeRoster} reviewNotes={d.reviewNotes} goldCombs={d.goldCombs} managers={d.managers} milestoneGoals={d.milestoneGoals} news={d.news} events={events} points={d.pointsSummary} hsaSignups={d.hsaSignups} leases={u.role === 'owner' ? d.leases : null} newsReads={d.newsReads} giftCardHistory={u.role === 'owner' ? d.giftCardHistory : null} lpData={u.role === 'owner' ? (d.lpData || lpData) : null} focusStylists={d.focusStylists} salonChecks={d.salonChecks} salonQuestions={salonQuestions} payTracker={viewing ? viewTeamPayTracker : (payTracker || teamPayTracker)} myNumbersSummary={viewing ? null : myNumbersSummary} extraContext={u.role !== 'owner' ? (canSchedule ? schedTilly : null) : () => [schedTilly(), focusStoresContext(d.focusStores, d.goals, (code, mk) => focusMonthSales(mk)?.[code]?.sales || null, getCurrentMonthRange().end, code => STORE_CODE_TO_NAME[code] || `Store ${code}`), viewing ? '' : couponsContext(couponTilly)].filter(Boolean).join('\n\n')} rankToken={!viewing && (u.role === 'manager' || u.role === 'district_leader') ? currentUser.token : null} />}
     </div>
     </HundredDayContext.Provider>
     </FocusNamesContext.Provider>

@@ -16,7 +16,8 @@
 // ambiguous and rejected with a message to contact the owner, rather than
 // guessing which person is signing up.
 
-import { createServiceClient, normalizePhone, generateToken, hashPin, findEmployeeByPin } from '../src/serverAuth.js';
+import { createServiceClient, normalizePhone, generateToken, hashPin, findEmployeeByPin, requireSession, verifyPin } from '../src/serverAuth.js';
+import { PUSH_PREFIX } from './_push.js';
 
 const PIN_PATTERN = /^[a-zA-Z0-9]{5,}$/;
 const AMBIGUOUS_PHONE_ERROR = 'More than one account on file shares this phone number — the owner will need to set your PIN directly in Employee Access.';
@@ -126,6 +127,34 @@ export default async function handler(req, res) {
 
     if (action === 'logout') {
       if (token) await supabase.from('sessions').delete().eq('token', token);
+      res.status(200).json({ ok: true });
+      return;
+    }
+
+    // "Delete my login" (App Store guideline 5.1.1(v): an app that lets people
+    // create an account must let them delete it in the app). Confirms with the
+    // person's own PIN, then removes the PIN, deactivates the roster row (the
+    // owner can turn it back on in Employee Access), ends every session and
+    // forgets this person's phones for push. The owner can't delete their own
+    // login here: that would lock everyone out of Setup.
+    if (action === 'deleteAccount') {
+      const { employee, error: sessErr } = await requireSession(supabase, token);
+      if (!employee) {
+        res.status(401).json({ error: sessErr });
+        return;
+      }
+      if (!pin || !(await verifyPin(pin, employee.pin_hash))) {
+        res.status(401).json({ error: 'That PIN is not right.' });
+        return;
+      }
+      if (employee.role === 'owner') {
+        res.status(403).json({ error: "The owner's login can't be deleted from here." });
+        return;
+      }
+      const { error: updErr } = await supabase.from('employees').update({ pin_hash: null, active: false }).eq('id', employee.id);
+      if (updErr) throw new Error(updErr.message);
+      await supabase.from('sessions').delete().eq('employee_id', employee.id);
+      await supabase.from('weekly_report').delete().like('report_id', `${PUSH_PREFIX}%`).eq('payload->>employeeId', String(employee.id));
       res.status(200).json({ ok: true });
       return;
     }

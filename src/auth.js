@@ -69,6 +69,10 @@ export function logIn({ pin }) {
   return postJson('/api/auth', { action: 'login', pin });
 }
 
+export function deleteAccount(token, pin) {
+  return postJson('/api/auth', { action: 'deleteAccount', token, pin });
+}
+
 export function logOut(token) {
   return postJson('/api/auth', { action: 'logout', token });
 }
