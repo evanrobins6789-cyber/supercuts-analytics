@@ -57,6 +57,18 @@ function cleanPhotos(code, photos, sections) {
   return out;
 }
 
+// Who a visit was sent to (2026-12-03): { exec|dl|manager: { at, to } }.
+export const SALON_CHECK_SEND_TO = ['exec', 'dl', 'manager'];
+function cleanEmailLog(emails) {
+  if (!emails || typeof emails !== 'object') return {};
+  const out = {};
+  SALON_CHECK_SEND_TO.forEach(k => {
+    const e = emails[k];
+    if (e && typeof e.at === 'string') out[k] = { at: str(e.at, 40), to: str(e.to, 200) };
+  });
+  return Object.keys(out).length ? { emails: out } : {};
+}
+
 function cleanVisit(id, code, v, employee, sections) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return { error: 'A visit must be an object.' };
   if (!ISO_DATE.test(v.date || '')) return { error: 'Pick the visit date.' };
@@ -86,6 +98,7 @@ function cleanVisit(id, code, v, employee, sections) {
       by: str(v.by, 120) || employee.name || '',
       savedAt: str(v.savedAt, 40) || new Date().toISOString(),
       ...(typeof v.emailedAt === 'string' ? { emailedAt: v.emailedAt, emailedTo: str(v.emailedTo, 120) } : {}),
+      ...cleanEmailLog(v.emails),
     },
   };
 }
@@ -328,6 +341,15 @@ export async function removeDeletedVisitPhotos(supabase, before, patch) {
   } catch { /* see above */ }
 }
 
+// Send one saved visit to one audience (Shear Check buttons, 2026-12-03):
+//   to = 'dl'      the store's DL / Area Supervisor (Apps Script RECIPIENTS
+//                  address mapped to that leader's name),
+//   to = 'exec'    every RECIPIENTS address mapped to 'ALL' (the leadership /
+//                  executive team; the script's existing `leadership` field),
+//   to = 'manager' the store's manager, from the owner-only manager_emails row
+//                  (Setup → Managers, Master Salon List). Needs the updated
+//                  Apps Script (its `direct` list); an older script answers
+//                  without directSent and the user is told to update it.
 export async function handleSalonCheckEmail(req, res) {
   const supabase = createServiceClient();
   if (!supabase) {
@@ -335,6 +357,7 @@ export async function handleSalonCheckEmail(req, res) {
     return;
   }
   const { token, code, id } = req.body || {};
+  const to = SALON_CHECK_SEND_TO.includes(req.body?.to) ? req.body.to : 'dl';
   const { employee, error: sessionError } = await requireSession(supabase, token);
   if (!employee) {
     res.status(401).json({ error: sessionError });
@@ -345,7 +368,7 @@ export async function handleSalonCheckEmail(req, res) {
     return;
   }
   const leader = getLeaderForStoreCode(code);
-  if (!leader) {
+  if (to === 'dl' && !leader) {
     res.status(400).json({ error: 'This store has no District Leader in the roster, so there\'s no one to email.' });
     return;
   }
@@ -363,6 +386,16 @@ export async function handleSalonCheckEmail(req, res) {
       res.status(404).json({ error: 'That salon check isn\'t saved yet.' });
       return;
     }
+    let manager = null;
+    if (to === 'manager') {
+      const { data: mRow, error: mError } = await supabase.from('weekly_report').select('payload').eq('report_id', 'manager_emails').maybeSingle();
+      if (mError) throw new Error(mError.message);
+      manager = mRow?.payload?.[code] || null;
+      if (!manager?.email) {
+        res.status(400).json({ error: 'No manager email on file for this store. The owner can add it in Setup → Managers (upload the Master Salon List).' });
+        return;
+      }
+    }
     const proto = (req.headers['x-forwarded-proto'] || 'https').split(',')[0];
     const siteUrl = req.headers.host ? `${proto}://${req.headers.host}` : null;
     const storeName = STORE_CODE_TO_NAME[code] || `Store ${code}`;
@@ -375,10 +408,14 @@ export async function handleSalonCheckEmail(req, res) {
     }
     const email = buildSalonCheckEmail({ visit, storeName, siteUrl, photoUrls });
 
+    const body = { secret, action: 'goals', test: false, emails: {} };
+    if (to === 'dl') body.emails = { [leader.leaderName]: email };
+    if (to === 'exec') body.leadership = email;
+    if (to === 'manager') body.direct = [{ to: manager.email, subject: email.subject, html: email.html }];
     const scriptRes = await fetch(webAppUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ secret, action: 'goals', test: false, emails: { [leader.leaderName]: email } }),
+      body: JSON.stringify(body),
       redirect: 'follow',
     });
     const text = await scriptRes.text();
@@ -387,19 +424,43 @@ export async function handleSalonCheckEmail(req, res) {
       throw new Error('The Apps Script web app didn\'t answer. Check it\'s deployed with "Who has access: Anyone".');
     }
     if (!result.ok) throw new Error(result.error || 'The Apps Script web app reported a problem.');
-    if (!(result.sent || []).length) {
-      res.status(400).json({ error: `No email address is set up for ${leader.leaderName} in the Apps Script RECIPIENTS list, so nothing was sent.` });
-      return;
+
+    let sentTo;
+    if (to === 'dl') {
+      if (!(result.sent || []).length) {
+        res.status(400).json({ error: `No email address is set up for ${leader.leaderName} in the Apps Script RECIPIENTS list, so nothing was sent.` });
+        return;
+      }
+      sentTo = leader.leaderName;
+    } else if (to === 'exec') {
+      if (!(result.leadershipSent || []).length) {
+        res.status(400).json({ error: 'No executive team addresses (mapped to \'ALL\') in the Apps Script RECIPIENTS list, so nothing was sent.' });
+        return;
+      }
+      sentTo = 'Executive team';
+    } else {
+      if (!Array.isArray(result.directSent)) {
+        res.status(400).json({ error: 'The Apps Script needs updating before it can email managers: copy the Weekly Leaderboard script again from Setup → Email Reports, paste it in (keep SHARED_SECRET and RECIPIENTS), then Deploy → Manage deployments → New version.' });
+        return;
+      }
+      if (!result.directSent.length) {
+        res.status(400).json({ error: `${manager.email} doesn't look like a valid email address, so nothing was sent.` });
+        return;
+      }
+      sentTo = manager.name;
     }
 
-    // Mark the visit as emailed (re-read so a save in between isn't lost).
+    // Record who it went to (re-read so a save in between isn't lost).
     const emailedAt = new Date().toISOString();
     const { data: fresh, error: freshError } = await supabase.from('weekly_report').select('payload').eq('report_id', 'salon_checks').maybeSingle();
     if (!freshError && fresh?.payload?.[code]?.[id]) {
-      const payload = { ...fresh.payload, [code]: { ...fresh.payload[code], [id]: { ...fresh.payload[code][id], emailedAt, emailedTo: leader.leaderName } } };
+      const cur = fresh.payload[code][id];
+      const next = { ...cur, emails: { ...(cur.emails || {}), [to]: { at: emailedAt, to: sentTo } } };
+      if (to === 'dl') Object.assign(next, { emailedAt, emailedTo: sentTo });
+      const payload = { ...fresh.payload, [code]: { ...fresh.payload[code], [id]: next } };
       await supabase.from('weekly_report').upsert({ report_id: 'salon_checks', payload }, { onConflict: 'report_id' });
     }
-    res.status(200).json({ ok: true, leader: leader.leaderName, sent: result.sent, emailedAt });
+    res.status(200).json({ ok: true, to, sentTo, leader: sentTo, sent: result.sent, emailedAt });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }

@@ -860,6 +860,34 @@ function parseMasterManagersGrid(grid) {
   return managers;
 }
 
+// Store code -> { name, email } of each store's manager, from the same "DLs
+// and Managers" tab (2026-12-03, for Shear Check "Send to Manager"). Unlike
+// parseMasterManagersGrid this keeps self-managed stores (the DL's own email)
+// and "Open" stores are left out. A cell holding two addresses keeps the first.
+export function parseMasterManagerEmailsGrid(grid) {
+  const SECTION_MARKERS = ['District Leader and Managers by Salons', 'Area Supervisors and Managers by Salon'];
+  const out = {};
+  let inSection = false;
+  for (const row of grid || []) {
+    const c0 = cellText(row[0]);
+    if (SECTION_MARKERS.includes(c0)) { inSection = true; continue; }
+    if (!inSection || c0) continue;
+    const code = cellText(row[1]);
+    const name = cellText(row[3]);
+    const email = (cellText(row[4]).match(/[^\s@,;]+@[^\s@,;]+\.[A-Za-z]{2,}/) || [])[0];
+    if (!/^\d{4,6}$/.test(code) || !name || name.toLowerCase() === 'open' || !email) continue;
+    if (!out[code]) out[code] = { name, email: email.toLowerCase() };
+  }
+  return out;
+}
+
+export async function parseMasterManagerEmailsFile(file) {
+  const grids = await readWorkbookSheetsByName(file, MASTER_LIST_SHEETS);
+  const emails = parseMasterManagerEmailsGrid(grids['DLs and Managers']);
+  if (!Object.keys(emails).length) throw new Error('No manager emails found on the "DLs and Managers" tab of this file.');
+  return emails;
+}
+
 export function parseMasterSalonListFromGrids(grids, fileName) {
   const { stylists, skipped } = parseMasterEmployeeListGrid(grids['Emplopyee List']);
   const leaders = parseLeaderGroupsGrid(grids['Exec Team, DL & Salons'], ['District Leaders', 'Area Supervisors'], { storeCodeCol: 1, emailCol: 3, phoneCol: 4 });
@@ -893,7 +921,7 @@ export function parseMasterSalonListFromGrids(grids, fileName) {
   leaders.forEach(l => overlay(l.name, l.phone, 'district_leader', l.storeCodes));
 
   if (!employees.length) throw new Error('No usable rows found in this file.');
-  return { employees, errors: skipped, fileName };
+  return { employees, errors: skipped, fileName, managerEmails: parseMasterManagerEmailsGrid(grids['DLs and Managers']) };
 }
 
 export async function parseMasterSalonListFile(file) {

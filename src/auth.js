@@ -298,6 +298,7 @@ export function salonCheckPhotoUrls(token, code, paths) {
 export function salonCheckPhotoDelete(token, code, path) {
   return postWrite('/api/scoped-data', { action: 'salon-check-photo', op: 'delete', token, code, path });
 }
-export function emailSalonCheck(token, code, id) {
-  return postWrite('/api/scoped-data', { action: 'salon-check-email', token, code, id });
+// to: 'exec' | 'dl' | 'manager' (api/_salon-check.js).
+export function emailSalonCheck(token, code, id, to = 'dl') {
+  return postWrite('/api/scoped-data', { action: 'salon-check-email', token, code, id, to });
 }

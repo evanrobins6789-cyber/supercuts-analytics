@@ -6,6 +6,7 @@ import {
   parseStylistReport, parseEmployeeStartDates, parseManagerFile, parseMilestoneGoalFile, parseReviews, normalizeName,
   parseSalesAccrualFile, parseAttendanceHistoryFile, mergeSalesIntoHistory, mergeAttendanceIntoHistory, parseGiftCardFile, mergeGiftCardsIntoHistory, parseTipsFile, mergeTipsIntoHistory, parsePayRateFile,
   buildWeeklyRecord, mergeWeeklyIntoHistory, parseEmployeeAccessFile, parseMasterSalonListFile, parseHsaScheduleFile, downloadWorkbook, readWorkbookGrid,
+  parseMasterManagerEmailsFile,
 } from './parser';
 import {
   getSession, setSession, clearSession, checkEligible, signUp, logIn, logOut, deleteAccount,
@@ -6802,7 +6803,16 @@ function scRangeStart(key) {
   if (key === '90') { const d = new Date(); d.setDate(d.getDate() - 89); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
   return '';
 }
-const scEmptyForm = () => ({ code: '', date: scLocalToday(), manager: '', team: '', answers: {}, notes: {}, photos: {}, followUp: '' });
+// savedId/savedKey/sent: set once the form has been saved by a Send button
+// (2026-12-03), so the other Send buttons reuse the same visit.
+const scEmptyForm = () => ({ code: '', date: scLocalToday(), manager: '', team: '', answers: {}, notes: {}, photos: {}, followUp: '', savedId: null, savedKey: null, sent: {} });
+const scFormKey = f => JSON.stringify([f.code, f.date, f.manager, f.team, f.answers, f.notes, f.photos, f.followUp]);
+// The three Shear Check send buttons (api/_salon-check.js handleSalonCheckEmail).
+const SC_SEND = [
+  { to: 'exec', label: () => 'Executive Team', sub: 'Leadership' },
+  { to: 'dl', label: (leader) => leader ? leader.leaderName : 'DL', sub: 'District Leader' },
+  { to: 'manager', label: (leader, manager) => manager || 'Manager', sub: 'Store Manager' },
+];
 // The in-progress checklist is kept in this browser so a refresh or a
 // dropped phone signal mid-visit doesn't lose it. Cleared once saved.
 const scLoadDraft = () => { try { const d = JSON.parse(window.localStorage.getItem(SC_DRAFT_KEY) || 'null'); return d && typeof d === 'object' ? { ...scEmptyForm(), ...d } : null; } catch { return null; } };
@@ -6902,7 +6912,7 @@ function ShearCheckTab({ stores, salonChecks, questions, managers, onSave, onEma
 
 function ShearCheckForm({ stores, visits, sections, managers, onSave, onEmail, onChangeQuestion, canEditQuestions, canPhotos, token, notify, userName, onSaved }) {
   const [form, setForm] = useState(() => scLoadDraft() || scEmptyForm());
-  const [busy, setBusy] = useState(null); // 'save' | 'email' | null
+  const [busy, setBusy] = useState(null); // 'save' | 'exec' | 'dl' | 'manager' | null
   const [openNotes, setOpenNotes] = useState({}); // phone only: note boxes opened with ✎
   const [addingTo, setAddingTo] = useState(null); // section id with the Add question box open
   const [newQuestion, setNewQuestion] = useState('');
@@ -6929,7 +6939,7 @@ function ShearCheckForm({ stores, visits, sections, managers, onSave, onEmail, o
       if (!window.confirm('Changing the salon removes the photos added so far. Continue?')) return;
       dropAllPhotos();
     }
-    setForm(prev => ({ ...prev, code, photos: {}, manager: prev.manager || managers?.[code] || '' }));
+    setForm(prev => ({ ...prev, code, photos: {}, manager: prev.manager || managers?.[code] || '', savedId: null, savedKey: null, sent: {} }));
   };
   const addPhotos = async (sectionId, fileList) => {
     const room = SALON_CHECK_MAX_PHOTOS - (form.photos[sectionId] || []).length;
@@ -6959,18 +6969,40 @@ function ShearCheckForm({ stores, visits, sections, managers, onSave, onEmail, o
     return { ...prev, answers };
   });
 
-  const submit = async withEmail => {
-    if (!form.code || left > 0) return;
-    setBusy(withEmail ? 'email' : 'save');
-    const id = scNewId();
+  // Saves the form as one visit (the same id every time once saved, and only
+  // when something changed since), returning its id.
+  const saveVisit = async () => {
+    const key = scFormKey(form);
+    if (form.savedId && form.savedKey === key) return form.savedId;
+    const id = form.savedId || scNewId();
+    const prior = visits.find(v => v.id === id);
     const answers = Object.fromEntries(Object.entries(form.answers).filter(([, a]) => a));
-    const visit = { id, code: form.code, date: form.date, manager: form.manager, team: form.team, answers, notes: form.notes, photos: form.photos, followUp: form.followUp, by: userName, savedAt: new Date().toISOString() };
+    const visit = {
+      id, code: form.code, date: form.date, manager: form.manager, team: form.team, answers, notes: form.notes, photos: form.photos, followUp: form.followUp, by: userName,
+      savedAt: prior?.savedAt || new Date().toISOString(),
+      ...(prior?.emails ? { emails: prior.emails } : {}),
+      ...(prior?.emailedAt ? { emailedAt: prior.emailedAt, emailedTo: prior.emailedTo } : {}),
+    };
     const saved = await onSave(visit);
-    if (saved?.ok) {
-      if (withEmail) await onEmail(form.code, id);
-      scClearDraft();
-      setForm(scEmptyForm());
-      onSaved();
+    if (!saved?.ok) return null;
+    setForm(prev => ({ ...prev, savedId: id, savedKey: key }));
+    return id;
+  };
+  const finish = () => { scClearDraft(); setForm(scEmptyForm()); onSaved(); };
+  const save = async () => {
+    if (!form.code || left > 0) return;
+    setBusy('save');
+    const id = await saveVisit();
+    setBusy(null);
+    if (id) finish();
+  };
+  const sendTo = async to => {
+    if (!form.code || left > 0) return;
+    setBusy(to);
+    const id = await saveVisit();
+    if (id) {
+      const r = await onEmail(form.code, id, to);
+      if (r?.ok) setForm(prev => ({ ...prev, sent: { ...prev.sent, [to]: r.sentTo || true } }));
     }
     setBusy(null);
   };
@@ -7084,10 +7116,28 @@ function ShearCheckForm({ stores, visits, sections, managers, onSave, onEmail, o
         </div>
         <div className="sc-footer-btns">
           <button type="button" className="link-btn" onClick={startOver} disabled={!!busy || uploading > 0}>Start over</button>
-          <button type="button" className="sc-btn-save" disabled={!form.code || left > 0 || !!busy || uploading > 0} onClick={() => submit(false)}>{busy === 'save' ? 'Saving…' : 'Save'}</button>
-          <button type="button" className="sc-btn-email" disabled={!form.code || left > 0 || !!busy || !leader || uploading > 0} onClick={() => submit(true)}>{busy === 'email' ? 'Sending…' : `Save & email ${leader ? leader.leaderName.split(' ')[0] : 'DL'}`}</button>
+          {form.savedId
+            ? <button type="button" className="sc-btn-save" disabled={!!busy || uploading > 0} onClick={async () => { if (form.savedKey !== scFormKey(form)) { setBusy('save'); const id = await saveVisit(); setBusy(null); if (!id) return; } finish(); }}>{busy === 'save' ? 'Saving…' : 'Done'}</button>
+            : <button type="button" className="sc-btn-save" disabled={!form.code || left > 0 || !!busy || uploading > 0} onClick={save}>{busy === 'save' ? 'Saving…' : 'Save'}</button>}
         </div>
         {(!form.code || left > 0 || uploading > 0) && <p className="sc-footer-hint">{!form.code ? 'Pick a salon at the top.' : left > 0 ? `Answer every item to save (${left} left).` : `Uploading ${uploading} photo${uploading === 1 ? '' : 's'}…`}</p>}
+      </div>
+
+      <div className="sc-card sc-send">
+          <p className="sc-send-title">Send this report</p>
+          <div className="sc-send-btns">
+            {SC_SEND.map(b => {
+              const sent = form.sent?.[b.to];
+              const off = !form.code || left > 0 || !!busy || uploading > 0 || (b.to === 'dl' && !leader);
+              return (
+                <button key={b.to} type="button" className={`sc-send-btn ${sent ? 'is-sent' : ''}`} disabled={off} onClick={() => sendTo(b.to)}>
+                  <span className="sc-send-sub">{busy === b.to ? 'Sending…' : sent ? '✓ Sent to' : 'Send to'} {b.sub}</span>
+                  <span className="sc-send-name">{b.label(leader, form.manager || managers?.[form.code])}</span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="sc-send-hint">Each button saves the report, then emails it. Send to as many as you want{form.savedId ? ', then tap Done' : ''}.</p>
       </div>
     </div>
   );
@@ -7192,13 +7242,22 @@ function ShearCheckScores({ stores, visits }) {
   );
 }
 
+// " · sent to Exec, Jane DL, Bob Manager" for a visit's summary line.
+function scSentText(v) {
+  const names = [];
+  if (v.emails?.exec) names.push('Executive Team');
+  const dl = v.emails?.dl?.to || (v.emailedAt ? v.emailedTo : null);
+  if (dl) names.push(dl);
+  if (v.emails?.manager) names.push(v.emails.manager.to);
+  return names.length ? ` · sent to ${names.join(', ')}` : '';
+}
 function ShearCheckVisits({ stores, visits, onEmail, onDelete, isOwner, canPhotos, token }) {
   const [code, setCode] = useState('');
   const [open, setOpen] = useState(null);
   const [sending, setSending] = useState(null);
   const groups = useMemo(() => groupStoresByLeader(stores), [stores]);
   const list = visits.filter(v => !code || v.code === code);
-  const send = async v => { setSending(v.id); await onEmail(v.code, v.id); setSending(null); };
+  const send = async (v, to) => { setSending(`${v.id}|${to}`); await onEmail(v.code, v.id, to); setSending(null); };
   const openVisit = visits.find(v => v.id === open);
   const openPhotos = useMemo(() => salonCheckPhotoPaths(openVisit), [openVisit]);
   const [photoUrls] = useScPhotoUrls(token, openVisit?.code, openPhotos, canPhotos);
@@ -7218,7 +7277,7 @@ function ShearCheckVisits({ stores, visits, onEmail, onDelete, isOwner, canPhoto
               <span className={`sc-score-chip big ${scClass(v.score)}`}>{scPct(v.score)}</span>
               <span className="sc-visit-main">
                 <strong>{STORE_CODE_TO_NAME[v.code] || `Store ${v.code}`}</strong>
-                <span className="sc-visit-meta">{fmtDateLong(v.date)} · by {v.by || 'unknown'} · {v.no} No{v.emailedAt ? ` · emailed to ${v.emailedTo}` : ''}</span>
+                <span className="sc-visit-meta">{fmtDateLong(v.date)} · by {v.by || 'unknown'} · {v.no} No{scSentText(v)}</span>
               </span>
               <span className="sc-visit-caret">{isOpen ? '▾' : '▸'}</span>
             </button>
@@ -7241,8 +7300,22 @@ function ShearCheckVisits({ stores, visits, onEmail, onDelete, isOwner, canPhoto
                   </div>
                 ))}
                 {v.followUp && <div className="sc-last-follow"><strong>Follow up for next visit:</strong> {v.followUp}</div>}
+                <div className="sc-send sc-send--visit">
+                  <p className="sc-send-title">Send this report</p>
+                  <div className="sc-send-btns">
+                    {SC_SEND.map(b => {
+                      const sent = v.emails?.[b.to] || (b.to === 'dl' && v.emailedAt ? { to: v.emailedTo } : null);
+                      const key = `${v.id}|${b.to}`;
+                      return (
+                        <button key={b.to} type="button" className={`sc-send-btn ${sent ? 'is-sent' : ''}`} disabled={!!sending || (b.to === 'dl' && !leader)} onClick={() => send(v, b.to)}>
+                          <span className="sc-send-sub">{sending === key ? 'Sending…' : sent ? '✓ Sent · send again to' : 'Send to'} {b.sub}</span>
+                          <span className="sc-send-name">{b.label(leader, v.manager)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
                 <div className="sc-footer-btns">
-                  {leader && <button type="button" className="sc-btn-email" disabled={sending === v.id} onClick={() => send(v)}>{sending === v.id ? 'Sending…' : `${v.emailedAt ? 'Email again to' : 'Email'} ${leader.leaderName}`}</button>}
                   {isOwner && <button type="button" className="link-btn sc-delete" onClick={() => { if (window.confirm(`Delete the ${fmtDateLong(v.date)} salon check for ${STORE_CODE_TO_NAME[v.code] || v.code}? This can't be undone.`)) onDelete(v.code, v.id); }}>Delete</button>}
                 </div>
               </div>
@@ -7255,6 +7328,44 @@ function ShearCheckVisits({ stores, visits, onEmail, onDelete, isOwner, canPhoto
 }
 
 // ─── Managers tab (store → manager assignment, powers the MANAGER tag) ─────
+// Manager emails for Shear Check "Send to Manager" (2026-12-03): the owner-only
+// manager_emails row, { [storeCode]: { name, email } }, read by
+// api/_salon-check.js. Filled from the Master Salon List's "DLs and Managers"
+// tab; uploading it here only saves the emails (it doesn't touch the roster).
+function ManagerEmailsCard({ stores }) {
+  const [emails, setEmails] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  useEffect(() => { loadData('manager_emails').then(r => setEmails(r.data || {})); }, []);
+  const upload = async file => {
+    setBusy(true); setMsg(null);
+    try {
+      const parsed = await parseMasterManagerEmailsFile(file);
+      const r = await saveData('manager_emails', parsed);
+      if (!r.ok) throw new Error(r.error);
+      setEmails(parsed);
+      setMsg({ type: 'ok', text: `Saved ${Object.keys(parsed).length} manager emails.` });
+    } catch (err) { setMsg({ type: 'error', text: err.message }); }
+    setBusy(false);
+  };
+  const missing = emails ? stores.filter(s => !emails[s.code]) : [];
+  return (
+    <div className="setup-sql-card" style={{ marginBottom: 14 }}>
+      <p className="chart-title">📧 Manager emails (Shear Check "Send to Manager")</p>
+      <p className="step-body">
+        Upload the Master Salon List to save each store manager's email from its "DLs and Managers" tab. This only saves emails; it doesn't change anyone's login.
+        {emails && ` ${Object.keys(emails).length} stores have an email on file.`}
+        {emails && missing.length > 0 && ` Missing: ${missing.slice(0, 12).map(s => s.name).join(', ')}${missing.length > 12 ? `, +${missing.length - 12} more` : ''}.`}
+      </p>
+      <label className="goal-import-btn">
+        <input type="file" accept=".xlsx,.xls" style={{ display: 'none' }} onChange={e => { if (e.target.files[0]) upload(e.target.files[0]); e.target.value = ''; }} />
+        {busy ? <span className="spinner small" /> : '📥'} Upload Master Salon List
+      </label>
+      {msg && <p className={msg.type === 'error' ? 'password-error' : 'section-hint'} style={{ marginTop: 8 }}>{msg.text}</p>}
+    </div>
+  );
+}
+
 function ManagersTab({ report, managers, onSaveManager, onImportManagers }) {
   const [query, setQuery] = useState('');
   const [drafts, setDrafts] = useState({}); // { code: name } — in-progress edits
@@ -7284,6 +7395,7 @@ function ManagersTab({ report, managers, onSaveManager, onImportManagers }) {
 
   return (
     <div className="tab-content">
+      <ManagerEmailsCard stores={report.stores.map(s => ({ name: s.name, code: s.code }))} />
       <SearchBox value={query} onChange={setQuery} placeholder="Search stores…" />
       <p className="section-hint">Assign who manages each store — type their name exactly as it appears in the stylist report so it gets a MANAGER tag wherever employees are listed (Overview, Employees, DL, Retail, Color Sales). The DL tab's "Managers" view rolls this up by DL, and this always saves even if the name doesn't match yet. Usually you won't need this tab at all — setting someone's Role to Manager with a Store Code in Setup &gt; Employee Access does this automatically. Use this tab directly only for a manager who isn't a login-roster row (or to override the auto-assigned name).</p>
 
@@ -9753,13 +9865,13 @@ function buildAIContext(report, fallbackEmployeesByStore, history, weeklyHistory
   if (scVisits.length) {
     const pctStr = x => (x == null ? 'n/a' : `${Math.round(x * 100)}%`);
     const avgOf = list => { const v = list.filter(x => x.score != null); return v.length ? v.reduce((a, x) => a + x.score, 0) / v.length : null; };
-    lines.push(`SHEAR CHECK SALON VISITS (the Shear Check tab: an in-person salon checklist, currently ${checklistItems(activeChecklist(salonQuestions)).length} items across ${activeChecklist(salonQuestions).filter(s => s.items.length).length} areas, each marked Yes/No/N/A; leadership can add or delete questions, and each saved visit keeps the questions and score it was filled out with, so older visits may have a different number of questions; score = Yes ÷ (Yes + No), N/A not counted; saved visits are emailed to the store's DL). ${scVisits.length} visit(s) on file, all-time average ${pctStr(avgOf(scVisits))}.`);
+    lines.push(`SHEAR CHECK SALON VISITS (the Shear Check tab: an in-person salon checklist, currently ${checklistItems(activeChecklist(salonQuestions)).length} items across ${activeChecklist(salonQuestions).filter(s => s.items.length).length} areas, each marked Yes/No/N/A; leadership can add or delete questions, and each saved visit keeps the questions and score it was filled out with, so older visits may have a different number of questions; score = Yes ÷ (Yes + No), N/A not counted; a DL or leadership can send each saved visit to the executive team, the store's DL, and/or the store's manager with three separate buttons). ${scVisits.length} visit(s) on file, all-time average ${pctStr(avgOf(scVisits))}.`);
     const byCode = {};
     scVisits.forEach(v => { (byCode[v.code] = byCode[v.code] || []).push(v); });
     Object.entries(byCode).forEach(([code, list]) => {
       const last = list[0];
       const noItems = checklistItems(visitChecklist(last)).filter(i => last.answers?.[i.id] === 'no').map(i => `${i.label}${last.notes?.[i.id] ? ` (${last.notes[i.id]})` : ''}`);
-      lines.push(`${STORE_CODE_TO_NAME[code] || `Store ${code}`} (DL ${getLeaderForStoreCode(code)?.leaderName || 'none'}): ${list.length} visit(s), average ${pctStr(avgOf(list))}; last visit ${last.date} by ${last.by || '?'} scored ${pctStr(last.score)}${noItems.length ? `; marked No: ${noItems.join('; ')}` : ''}${salonCheckPhotoPaths(last).length ? `; ${salonCheckPhotoPaths(last).length} photo(s) attached, in ${visitChecklist(last).filter(s => last.photos?.[s.id]?.length).map(s => s.title).join(', ')} (you can't see the pictures, only that they exist; they're in Past Visits and the DL email)` : ''}${last.followUp ? `; follow-up for next visit: ${last.followUp}` : ''}. Earlier scores: ${list.slice(1, 6).map(v => `${v.date} ${pctStr(v.score)}`).join(', ') || 'none'}.`);
+      lines.push(`${STORE_CODE_TO_NAME[code] || `Store ${code}`} (DL ${getLeaderForStoreCode(code)?.leaderName || 'none'}): ${list.length} visit(s), average ${pctStr(avgOf(list))}; last visit ${last.date} by ${last.by || '?'} scored ${pctStr(last.score)}${noItems.length ? `; marked No: ${noItems.join('; ')}` : ''}${salonCheckPhotoPaths(last).length ? `; ${salonCheckPhotoPaths(last).length} photo(s) attached, in ${visitChecklist(last).filter(s => last.photos?.[s.id]?.length).map(s => s.title).join(', ')} (you can't see the pictures, only that they exist; they're in Past Visits and the DL email)` : ''}${last.followUp ? `; follow-up for next visit: ${last.followUp}` : ''}${scSentText(last) ? `; last visit${scSentText(last).replace(' · ', ' ')}` : '; last visit not emailed to anyone yet'}. Earlier scores: ${list.slice(1, 6).map(v => `${v.date} ${pctStr(v.score)}`).join(', ') || 'none'}.`);
     });
     lines.push('');
   }
@@ -10520,6 +10632,9 @@ function EmployeeAccessSetupTab({ token, onRosterChanged }) {
     try {
       const parsed = await parseFn(file);
       const res = await rosterUpload(token, parsed.employees);
+      // The Master Salon List also carries manager emails (Shear Check
+      // "Send to Manager"); keep them current whenever it's uploaded here.
+      if (res.ok && parsed.managerEmails && Object.keys(parsed.managerEmails).length) await saveData('manager_emails', parsed.managerEmails);
       if (!res.ok) {
         setMsg({ type: 'error', text: res.error });
       } else {
@@ -10897,7 +11012,14 @@ function doPost(e) {
     covered[who] = true;
   });
   Object.keys(emails).forEach(who => { if (!covered[who]) skipped.push(who); });
-  return jsonOut({ ok: true, sent: sent, skipped: skipped, leadershipSent: leadershipSent });
+  // Shear Check "Send to Manager": the site names the address itself.
+  const directSent = [];
+  (Array.isArray(body.direct) ? body.direct : []).forEach(d => {
+    if (!d || !d.to || !isReal(String(d.to))) return;
+    GmailApp.sendEmail(d.to, d.subject, 'This email requires HTML support to view.', { htmlBody: d.html });
+    directSent.push(d.to);
+  });
+  return jsonOut({ ok: true, sent: sent, skipped: skipped, leadershipSent: leadershipSent, directSent: directSent });
 }
 
 function jsonOut(obj) {
@@ -12455,11 +12577,16 @@ export default function App() {
     }
     return r;
   }, [currentUser]);
-  const handleEmailSalonCheck = useCallback(async (code, id) => {
-    const r = await emailSalonCheck(currentUser.token, code, id);
+  const handleEmailSalonCheck = useCallback(async (code, id, to = 'dl') => {
+    const r = await emailSalonCheck(currentUser.token, code, id, to);
     if (r.ok) {
-      setSalonChecks(prev => (prev?.[code]?.[id] ? { ...prev, [code]: { ...prev[code], [id]: { ...prev[code][id], emailedAt: r.emailedAt, emailedTo: r.leader } } } : prev));
-      showToast(`Emailed to ${r.leader}.`);
+      setSalonChecks(prev => {
+        const v = prev?.[code]?.[id];
+        if (!v) return prev;
+        const next = { ...v, emails: { ...(v.emails || {}), [to]: { at: r.emailedAt, to: r.sentTo } }, ...(to === 'dl' ? { emailedAt: r.emailedAt, emailedTo: r.sentTo } : {}) };
+        return { ...prev, [code]: { ...prev[code], [id]: next } };
+      });
+      showToast(`Emailed to ${to === 'exec' ? 'the executive team' : r.sentTo}.`);
     } else {
       showToast(`Email not sent: ${r.error}`, 'error');
     }

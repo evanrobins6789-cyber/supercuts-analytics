@@ -2250,3 +2250,25 @@ body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 
   .po-col-price { display: none; }
   .po-order-table td, .po-order-table th { padding-left: 10px; padding-right: 10px; }
 }
+
+/* ── Shear Check: Send to Executive Team / DL / Manager (2026-12-03) ────── */
+.sc-send { margin-top: 12px; }
+.sc-send-title { margin: 0 0 8px; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-soft); }
+.sc-send-btns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.sc-send-btn {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
+  padding: 10px 14px; border-radius: 10px; border: none; cursor: pointer;
+  background: var(--navy); color: #fff; min-height: 56px;
+}
+.sc-send-btn:hover:not(:disabled) { background: var(--navy-2); }
+.sc-send-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.sc-send-sub { font-size: 11.5px; font-weight: 600; opacity: 0.8; }
+.sc-send-name { font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.sc-send-btn.is-sent { background: #EAF5EE; color: var(--green); box-shadow: inset 0 0 0 1.5px var(--green); }
+.sc-send-btn.is-sent .sc-send-sub { opacity: 1; }
+.sc-send-hint { margin: 8px 0 0; font-size: 12px; color: var(--ink-soft); }
+.sc-send--visit { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+@media (max-width: 640px) {
+  .sc-send-btns { grid-template-columns: 1fr; gap: 8px; }
+  .sc-send-btn { min-height: 52px; }
+}
