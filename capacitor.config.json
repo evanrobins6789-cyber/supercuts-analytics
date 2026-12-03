@@ -7,7 +7,7 @@
     "errorPath": "index.html"
   },
   "ios": {
-    "contentInset": "automatic"
+    "contentInset": "never"
   },
   "plugins": {
     "PushNotifications": {

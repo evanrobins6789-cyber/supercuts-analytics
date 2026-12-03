@@ -2151,3 +2151,17 @@ body { -webkit-tap-highlight-color: rgba(20,42,74,0.12); }
 .account-delete-err { color: #b91c1c; font-size: 13px; margin: 8px 0 0; }
 .account-delete-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
 .account-delete-confirm { background: #b91c1c; border-color: #b91c1c; }
+
+/* iPhone app + home-screen app: the page runs under the status bar (Capacitor
+   contentInset "never", viewport-fit=cover), so the sticky tab bar stops just
+   below the clock/signal bars and a navy band (matching the header) covers
+   that strip while scrolling. env() is 0 in a normal browser tab: no change. */
+.tab-nav { top: env(safe-area-inset-top, 0px); }
+body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top, 0px); background: var(--navy); z-index: 42; pointer-events: none; }
+.login-screen { padding-top: max(20px, env(safe-area-inset-top, 0px)); }
+@media (max-width: 640px) {
+  .tab-menu-panel { padding-top: max(12px, env(safe-area-inset-top, 0px)); }
+}
+.homepage-lightbox-close { top: max(18px, calc(env(safe-area-inset-top, 0px) + 8px)); }
+.homepage-lightbox, .news-modal-overlay { padding-top: max(28px, calc(env(safe-area-inset-top, 0px) + 12px)); }
+@media screen { .report-overlay { border-top: env(safe-area-inset-top, 0px) solid var(--navy); } }

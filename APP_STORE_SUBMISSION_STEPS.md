@@ -9,7 +9,7 @@ You are helping the owner submit their iPhone app for App Store review and reque
 - Click **Save** (top right) after each section on a page before leaving it.
 
 **Facts you'll need**
-- App name: **Supercuts Dashboard**. App Apple ID: **6838362098**. Version **1.0**, **Build 3**.
+- App name: **Supercuts Dashboard**. App Apple ID: **6838362098**. Version **1.0**, **Build 5** (or the newest build number in TestFlight → iOS Builds).
 - Website / Support URL: `https://supercuts-analytics-llxh.vercel.app`
 - Privacy Policy URL: `https://supercuts-analytics-llxh.vercel.app/privacy.html`
 - Login: the app's Sign In screen asks for a **PIN only** (no username). New people use "Create a Login" with a phone number already on the roster.
@@ -51,7 +51,7 @@ Apple needs at least 1 (best 3 to 5) iPhone screenshots at **6.9"** size (1320 �
 6. **Support URL**: `https://supercuts-analytics-llxh.vercel.app`
 7. **Marketing URL**: leave blank.
 8. **Version**: `1.0`. **Copyright**: **ASK** the owner for the legal company name, then enter `2026 <company name>`.
-9. **Build**: click **Add Build** (or the **+** next to Build) → select **Build 3** → **Done**. If an "Export Compliance" / encryption question appears, answer **No** (the app doesn't use non-exempt encryption).
+9. **Build**: click **Add Build** (or the **+** next to Build) → select the newest build (**Build 5**; if an older build is attached, remove it first) → **Done**. If an "Export Compliance" / encryption question appears, answer **No** (the app doesn't use non-exempt encryption).
 10. **Game Center**: leave off.
 11. **App Review Information**:
     - Check **Sign-in required**.
