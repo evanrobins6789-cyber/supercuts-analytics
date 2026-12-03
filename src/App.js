@@ -8601,6 +8601,180 @@ function OrderLinesTable({ lines }) {
     </table>
   );
 }
+// Search (2026-12-03): store name/code, DL, order #, or any item/brand/shade.
+const poNorm = s => String(s || '').toLowerCase();
+function poLineMatches(l, q) {
+  return !!q && [l.brand, l.name, l.color, l.size].some(v => poNorm(v).includes(q));
+}
+function poRowMatches(r, q) {
+  if (!q) return true;
+  const leader = getLeaderForStoreCode(r.code)?.leaderName;
+  if ([lpStoreName(r.code), r.code, leader].some(v => poNorm(v).includes(q))) return true;
+  return r.orders.some(o => poNorm(o.orderNo).includes(q) || (o.lines || []).some(l => poLineMatches(l, q)));
+}
+const poLineKey = l => `${l.orderNo}|${l.idx}`;
+const poItemText = l => `${l.qty} × ${l.brand ? `${l.brand} ` : ''}${l.name}`;
+
+// What looks off for one store/half-month, worst first. Same rules as
+// analyzeOrders' flags, laid out as cards for the store detail.
+function orderSuspicions(r) {
+  const s = [];
+  const sum = lines => lines.reduce((t, l) => t + (l.amount || 0), 0);
+  if (r.toolLines.length) {
+    s.push({ level: 'critical', icon: '🚨', title: `Tools ordered: ${fmt$(r.tools)}`, detail: 'Clippers, trimmers, shears, razors, blades, dryers or irons. Check who asked for these and why.', items: r.toolLines });
+  }
+  [['product', 'Product', r.retailBudget, 'retail'], ['color', 'Color', r.supplyBudget, 'supply']].forEach(([k, label, budget, bName]) => {
+    const spent = r[k];
+    if (budget == null) return;
+    if (budget > 0 && spent > budget * ORDER_RULES.overPct) {
+      s.push({ level: 'high', icon: '▲', title: `${label} over budget`, detail: `${fmt$(spent)} ordered vs a ${fmt$(budget)} ${bName} budget (${lpPct(spent / budget)}).` });
+    } else if (!(budget > 0) && spent > 0) {
+      s.push({ level: 'high', icon: '▲', title: `${label} ordered with a $0 budget`, detail: `${fmt$(spent)} ordered, but the ${bName} budget for this half-month is $0.` });
+    } else if (budget > 0 && r.periodOver && spent < budget * ORDER_RULES.underPct) {
+      s.push({ level: 'low', icon: '▼', title: `${label} under budget`, detail: `${fmt$(spent)} ordered vs a ${fmt$(budget)} ${bName} budget (${lpPct(spent / budget)}).` });
+    }
+  });
+  const mix = r.flags.find(f => f.startsWith('Too much'));
+  if (mix) {
+    const [title, rest] = mix.split(': ');
+    s.push({ level: 'medium', icon: '⇄', title, detail: rest ? `${rest[0].toUpperCase()}${rest.slice(1)}.` : '' });
+  }
+  if (r.notSoldLines.length) {
+    s.push({ level: 'medium', icon: '?', title: `${r.notSoldLines.length} product${r.notSoldLines.length === 1 ? '' : 's'} this store doesn't usually sell`, detail: `${fmt$(sum(r.notSoldLines))} of product with no register sale in the ${NOT_SOLD_DAYS} days before. Name matching isn't perfect, so check before asking.`, items: r.notSoldLines });
+  }
+  if (r.otherLines.length) {
+    s.push({ level: 'medium', icon: '•', title: `${r.otherLines.length} item${r.otherLines.length === 1 ? '' : 's'} that ${r.otherLines.length === 1 ? "isn't" : "aren't"} product or color`, detail: `${fmt$(sum(r.otherLines))}: cleaning, paper, waxing and anything the name doesn't identify.`, items: r.otherLines });
+  }
+  if (r.retailBudget == null) {
+    s.push({ level: 'info', icon: 'i', title: 'No budget to compare to', detail: `No sales on file for ${fmtDateShortLp(r.period.salesStart)} – ${fmtDateShortLp(r.period.salesEnd)}.` });
+  }
+  return s;
+}
+
+const PO_GROUPS = [
+  { key: 'tool', label: '🚨 Tools' },
+  { key: 'product', label: 'Product' },
+  { key: 'color', label: 'Color' },
+  { key: 'other', label: 'Not product or color' },
+];
+function OrderCard({ order, marks, query }) {
+  const groups = {};
+  (order.lines || []).forEach((l, idx) => {
+    const key = isToolItem(l) ? 'tool' : (l.kind || 'other');
+    (groups[key] = groups[key] || []).push({ ...l, idx });
+  });
+  return (
+    <div className="po-order">
+      <div className="po-order-head">
+        <span className="po-order-no">Order #{order.orderNo}</span>
+        <span className="po-order-date">{fmtDateShortLp(order.date)}</span>
+        <span className="po-order-total">{fmt$(order.subtotal)}</span>
+      </div>
+      <table className="po-order-table">
+        <thead><tr><th>Item</th><th className="po-r">Qty</th><th className="po-r po-col-price">Price</th><th className="po-r">Amount</th></tr></thead>
+        {PO_GROUPS.filter(g => groups[g.key]).map(g => {
+          const lines = groups[g.key];
+          const sub = lines.reduce((t, l) => t + (l.amount || 0), 0);
+          return (
+            <tbody key={g.key} className={`po-group po-group--${g.key}`}>
+              <tr className="po-group-head"><td colSpan={3}>{g.label} <span className="lp-muted">· {lines.length}</span></td><td className="po-r">{fmt$(sub)}</td></tr>
+              {lines.map(l => {
+                const k = `${order.orderNo}|${l.idx}`;
+                const notSold = marks.notSold.has(k);
+                return (
+                  <tr key={l.idx} className={`po-line ${g.key === 'tool' ? 'po-line--tool' : ''} ${notSold ? 'po-line--flag' : ''} ${poLineMatches(l, query) ? 'po-line--match' : ''}`}>
+                    <td>
+                      {l.brand && <span className="po-line-brand">{l.brand}</span>}
+                      <span className="po-line-name">{l.name}</span>
+                      {(l.size || (l.color && l.color !== l.name)) && <span className="po-line-meta">{[l.size, l.color && l.color !== l.name ? `Shade ${l.color}` : null].filter(Boolean).join(' · ')}</span>}
+                      {notSold && <span className="po-line-badge">Not usually sold</span>}
+                    </td>
+                    <td className="po-r">{l.qty}</td>
+                    <td className="po-r po-col-price">{fmtRate(l.price)}</td>
+                    <td className="po-r po-amt">{fmt$(l.amount)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          );
+        })}
+      </table>
+      <div className="po-order-foot">
+        <span>Subtotal <b>{fmtRate(order.subtotal)}</b></span>
+        {order.shipping != null && <span>Shipping <b>{fmtRate(order.shipping)}</b></span>}
+        {order.tax != null && <span>Tax <b>{fmtRate(order.tax)}</b></span>}
+        {order.total != null && <span>Total <b>{fmtRate(order.total)}</b></span>}
+      </div>
+    </div>
+  );
+}
+
+function OrderStoreDetail({ row: r, query, onClose }) {
+  useEffect(() => {
+    const onKey = e => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
+  }, [onClose]);
+  const sus = orderSuspicions(r);
+  const marks = { notSold: new Set(r.notSoldLines.map(poLineKey)) };
+  const orders = [...r.orders].sort((a, b) => b.date.localeCompare(a.date));
+  const total = orders.reduce((t, o) => t + (o.subtotal || 0), 0);
+  const leader = getLeaderForStoreCode(r.code)?.leaderName;
+  const worst = sus[0]?.level;
+  return (
+    <div className="po-modal-overlay" onClick={onClose}>
+      <div className="po-modal" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="po-modal-head">
+          <div>
+            <p className="po-modal-title">{lpStoreName(r.code)}</p>
+            <p className="po-modal-sub">
+              #{r.code}{leader ? ` · ${leader}` : ''} · {fmtDateShortLp(r.period.start)} – {fmtDateShortLp(r.period.end)}{!r.periodOver && ' (so far)'}
+            </p>
+          </div>
+          <button type="button" className="po-modal-close" onClick={onClose} aria-label="Close">✕</button>
+        </div>
+
+        <div className="po-modal-body">
+          <div className="po-sum">
+            <div className="po-sum-card"><span className="po-sum-label">Product vs retail budget</span><OrderBudgetCell spent={r.product} budget={r.retailBudget} /></div>
+            <div className="po-sum-card"><span className="po-sum-label">Color vs supply budget</span><OrderBudgetCell spent={r.color} budget={r.supplyBudget} /></div>
+            <div className="po-sum-card"><span className="po-sum-label">Not product/color{r.toolLines.length && r.toolLines.some(l => l.kind === 'other') ? ' (incl. tools)' : ''}</span><span className="po-sum-val">{r.other ? fmt$(r.other) : '—'}</span></div>
+            <div className="po-sum-card"><span className="po-sum-label">{orders.length} order{orders.length === 1 ? '' : 's'}</span><span className="po-sum-val">{fmt$(total)}</span></div>
+          </div>
+
+          <p className="po-modal-h">What looks off</p>
+          {sus.length ? (
+            <div className={`po-sus-list ${worst === 'critical' ? 'po-sus-list--critical' : ''}`}>
+              {sus.map(x => (
+                <div key={x.title} className={`po-sus po-sus--${x.level}`}>
+                  <span className="po-sus-icon">{x.icon}</span>
+                  <div className="po-sus-text">
+                    <p className="po-sus-title">{x.title}</p>
+                    {x.detail && <p className="po-sus-detail">{x.detail}</p>}
+                    {x.items && (
+                      <ul className="po-sus-items">
+                        {x.items.slice(0, 8).map(l => <li key={poLineKey(l)}>{poItemText(l)} <span className="lp-muted">{fmt$(l.amount)} · #{l.orderNo}</span></li>)}
+                        {x.items.length > 8 && <li className="lp-muted">+ {x.items.length - 8} more, marked in the orders below</li>}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : <div className="po-sus po-sus--ok"><span className="po-sus-icon">✓</span><div className="po-sus-text"><p className="po-sus-title">Nothing looks off</p><p className="po-sus-detail">Within budget, a normal product/color mix, and no tools or unusual items.</p></div></div>}
+          {!r.salesKnown && <p className="po-note">No product sales on file for the {NOT_SOLD_DAYS} days before this half-month, so "not usually sold" wasn't checked.</p>}
+
+          <p className="po-modal-h">Full order{orders.length === 1 ? '' : 's'}</p>
+          {orders.map(o => <OrderCard key={o.orderNo} order={o} marks={marks} query={query} />)}
+          <p className="po-note">Budget = 40% of retail sales / 10% of color sales from {fmtDateShortLp(r.period.salesStart)} – {fmtDateShortLp(r.period.salesEnd)}.</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ProductOrdersView({ orders, history, weeklyHistory }) {
   const todayISO = useMemo(() => new Date().toISOString().slice(0, 10), []);
   const fallback = useMemo(() => {
@@ -8613,9 +8787,13 @@ function ProductOrdersView({ orders, history, weeklyHistory }) {
   const [range, setRange] = useState({ start: null, end: null });
   const start = range.start || fallback.start;
   const end = range.end || fallback.end;
-  const rows = useMemo(() => analyzeOrders(orders, history, weeklyHistory, start, end, todayISO), [orders, history, weeklyHistory, start, end, todayISO]);
+  const allRows = useMemo(() => analyzeOrders(orders, history, weeklyHistory, start, end, todayISO), [orders, history, weeklyHistory, start, end, todayISO]);
+  const [search, setSearch] = useState('');
+  const query = search.trim().toLowerCase();
+  const rows = useMemo(() => allRows.filter(r => poRowMatches(r, query)), [allRows, query]);
   const [openOrder, setOpenOrder] = useState(null);
   const [openRow, setOpenRow] = useState(null);
+  const closeRow = useCallback(() => setOpenRow(null), []);
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const d = iso => fmtDateShortLp(iso);
   const withCode = key => rows.flatMap(r => r[key].map(l => ({ ...l, code: r.code }))).sort((a, b) => b.date.localeCompare(a.date));
@@ -8624,6 +8802,7 @@ function ProductOrdersView({ orders, history, weeklyHistory }) {
   const notSoldLines = withCode('notSoldLines');
   const otherLines = withCode('otherLines');
   const flagged = rows.filter(r => r.flags.length);
+  const openRowData = openRow ? allRows.find(r => `${r.code}|${r.period.key}` === openRow) : null;
   const shown = flaggedOnly ? flagged : rows;
   const totalOrdered = allOrders.reduce((s, o) => s + (o.subtotal || 0), 0);
   const overCount = rows.filter(r => (r.retailBudget > 0 && r.product > r.retailBudget) || (r.supplyBudget > 0 && r.color > r.supplyBudget)).length;
@@ -8665,39 +8844,36 @@ function ProductOrdersView({ orders, history, weeklyHistory }) {
           <p className="section-label">Stores by half-month ({shown.length})</p>
           <label className="po-toggle"><input type="checkbox" checked={flaggedOnly} onChange={e => setFlaggedOnly(e.target.checked)} /> Flagged only ({flagged.length})</label>
         </div>
-        <p className="section-hint">Tap a row for details. Budget = 40% of retail sales / 10% of color sales from the half-month before.</p>
+        <div className="po-search">
+          <SearchBox value={search} onChange={setSearch} placeholder="Search store, DL, order #, or item (e.g. clipper, Redken)" />
+          {query && <span className="po-search-note">{rows.length} of {allRows.length} match</span>}
+        </div>
+        <p className="section-hint">Tap a store to see its full order and what looks off. Budget = 40% of retail sales / 10% of color sales from the half-month before.</p>
         {shown.length ? (
           <div className="ledger-scroll">
             <table className="ledger-table lp-table po-table">
-              <thead><tr><th>Store</th><th>Product</th><th>Color</th><th className="po-r">Other</th><th>Flags</th></tr></thead>
+              <thead><tr><th>Store</th><th>Product</th><th>Color</th><th className="po-r">Other</th><th>Flags</th><th></th></tr></thead>
               <tbody>
-                {shown.flatMap(r => {
+                {shown.map(r => {
                   const id = `${r.code}|${r.period.key}`;
-                  const open = openRow === id;
                   const tags = orderTags(r);
-                  const row = (
-                    <tr key={id} className={`po-row ${r.toolLines.length ? 'po-row--super' : ''}`} onClick={() => setOpenRow(open ? null : id)}>
+                  return (
+                    <tr key={id} className={`po-row ${r.toolLines.length ? 'po-row--super' : ''}`} onClick={() => setOpenRow(id)}>
                       <td><span className="po-store">{lpStoreName(r.code)}</span><span className="po-period">{d(r.period.start)} – {d(r.period.end)}{!r.periodOver && ' · so far'}</span></td>
                       <td><OrderBudgetCell spent={r.product} budget={r.retailBudget} /></td>
                       <td><OrderBudgetCell spent={r.color} budget={r.supplyBudget} /></td>
                       <td className="po-r po-amt">{r.other ? fmt$(r.other) : <span className="lp-muted">—</span>}</td>
                       <td>{tags.length ? tags.map(t => <span key={t.text} className={`po-tag ${t.cls ? `po-tag--${t.cls}` : ''}`}>{t.text}</span>) : <span className="po-ok">✓ Fine</span>}</td>
+                      <td className="po-chev" aria-hidden="true">›</td>
                     </tr>
                   );
-                  if (!open) return [row];
-                  return [row, (
-                    <tr key={`${id}-d`} className="po-detail"><td colSpan={5}>
-                      {r.flags.length ? <ul>{r.flags.map(f => <li key={f}>{f}</li>)}</ul> : <p className="lp-muted">No flags.</p>}
-                      {!r.salesKnown && <p className="lp-muted">No product sales on file for the {NOT_SOLD_DAYS} days before this half-month, so "not usually sold" wasn't checked.</p>}
-                      <p className="lp-muted">{r.orders.length} order{r.orders.length === 1 ? '' : 's'}: {r.orders.map(o => `#${o.orderNo} (${d(o.date)}, ${fmt$(o.subtotal)})`).join(', ')}</p>
-                    </td></tr>
-                  )];
                 })}
               </tbody>
             </table>
           </div>
-        ) : <p className="empty-note">{flaggedOnly ? 'Nothing flagged in this date range.' : 'No orders in this date range.'}</p>}
+        ) : <p className="empty-note">{query ? `Nothing matches "${search.trim()}" in this date range.` : flaggedOnly ? 'Nothing flagged in this date range.' : 'No orders in this date range.'}</p>}
       </div>
+      {openRowData && <OrderStoreDetail row={openRowData} query={query} onClose={closeRow} />}
 
       <LpSection title="Products the store doesn't usually sell" count={notSoldLines.length}
         hint={`Ordered as product, but the store's register shows no sale of it in the ${NOT_SOLD_DAYS} days before. Back-bar sizes (liters, 16 oz+) are skipped.${noSales ? ` ${noSales} store half-month${noSales === 1 ? '' : 's'} had no sales on file, so weren't checked.` : ''}`}>

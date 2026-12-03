@@ -271,9 +271,9 @@ export function analyzeOrders(orders, history, weeklyHistory, start, end, todayI
     if (!groups[k]) groups[k] = { code: o.code, period: p, orders: [], product: 0, color: 0, other: 0, otherLines: [], toolLines: [], productLines: [] };
     const g = groups[k];
     g.orders.push(o);
-    (o.lines || []).forEach(l => {
+    (o.lines || []).forEach((l, idx) => {
       g[l.kind] = (g[l.kind] || 0) + (l.amount || 0);
-      const at = { ...l, orderNo: o.orderNo, date: o.date };
+      const at = { ...l, orderNo: o.orderNo, date: o.date, idx };
       if (isToolItem(l)) g.toolLines.push(at);
       else if (l.kind === 'other') g.otherLines.push(at);
       if (l.kind === 'product' && !isBackbar(l)) g.productLines.push(at);
