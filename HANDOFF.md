@@ -2,9 +2,21 @@
 
 ## Where things stand (updated 2026-12-03)
 
-### iPhone app → App Store (unlisted): IN PROGRESS, the current focus (2026-12-03)
+### iPhone app → App Store (unlisted): SUBMITTED, waiting on Apple (2026-12-03)
 
-**Status in one line:** the app has NEVER been submitted to App Review. Claude in Chrome is filling in App Store Connect using `APP_STORE_SUBMISSION_STEPS.md`. A new Codemagic build (iPhone-only + status-bar fix) is waiting for the user to start it, and then gets attached to version 1.0.
+**Status in one line:** 1.0 **Build 6** was submitted to App Review Dec 3 at 3:14 PM ET (*Waiting for Review*, **manual release**). The **unlisted request** was sent at 3:17 PM ET. Both are waiting on Apple's emails. **Do NOT release until BOTH**: the version shows *Pending Developer Release* AND Apple has emailed to approve unlisted. Releasing earlier makes the app public and searchable. If approved, unlisted is permanent (the app can't go back to public or to Apple Business distribution).
+
+**What Chrome entered (from its handoff, Downloads/"App Store submission handoff.md")**: Build 6 = iPhone-only (Builds 3/4 declared iPad, which forced a 13" iPad screenshot; **keep future builds iPhone-only**, since iPad support can't be removed once an iPad version is released). 5 screenshots at 1206×2622 in Presenter Mode (Home top, Home news, Overview Avondale, Overview company, My Numbers). Copyright `2026 G&C Robins Co.` Subtitle "Team dashboard for our salons", Business, 4+. Privacy published as planned. **US only**, Free. Distribution is left "Public" until Apple switches it to unlisted. Reviewer = `APPLE-REVIEW` (manager, Avondale 80793). The owner set its PIN and checked that it signs in. **The PIN and the contact details are in that Downloads file, not here (this repo is public).** Nobody should tap "Delete my login" on it during review. Corrections to the steps (new screenshot size, Asset Library, Privacy URL on the App Privacy page, the unlisted form's extra fields) are now folded into `APP_STORE_SUBMISSION_STEPS.md`.
+
+**Follow-ups from the Chrome session**
+- **Status bar over the tab bar.** In the submitted screenshots, the clock draws over the sticky tab bar after scrolling. Build 6 was built from main after `1f88d41` (the same commit made it iPhone-only and added the safe-area fix + `contentInset: never`), so it *should* include the fix. The screenshots were probably taken on the older TestFlight build. **Not seen on Build 6 yet**: install Build 6 from TestFlight and scroll. If it still overlaps, fix it before the next build. Screenshots can be replaced in a later version.
+- **Set PIN uses a native `prompt()`**, which blocks browser automation. Chrome suggests an in-page input. Not done; ask the user first.
+- **The Setup unlock doesn't survive a reload.** Noted in the steps; no code change.
+- After launch: keep `APPLE-REVIEW` active if future updates will go to review (a full roster upload deactivates it). Otherwise deactivate it.
+
+<details><summary>Pre-submission notes (kept for reference)</summary>
+
+**Earlier status:** the app had never been submitted. Claude in Chrome filled in App Store Connect using `APP_STORE_SUBMISSION_STEPS.md`. Build 5/6 came from the iPhone-only + status-bar commit.
 
 **Key facts (don't re-derive)**
 - App Store Connect: app "Supercuts Dashboard", **App Apple ID 6838362098**, bundle `com.robinsdashboard.app`, version 1.0. Build 3 was the last one delivered as of this morning (found in Apple's "issues with a recent delivery" email the user pasted into an earlier session, f8a3eb6d). Status was **"1.0 Prepare for Submission"** (user screenshot 13:03), not approved. The user had *thought* it was approved and unlisted because it's on their phone. That copy is a TestFlight/internal install.
@@ -18,7 +30,7 @@
 2. **"Delete my login"** (guideline 5.1.1(v)): `AccountFooter` in App.js (above `BackToTop`) renders "Privacy Policy · Delete my login" under `<main>` on every logged-in page. It's hidden for the owner (real role, `currentUser.role`) and in View-as/Presenter. The dialog asks for the PIN → `deleteAccount(token, pin)` (src/auth.js) → `api/auth.js` action `deleteAccount`: requireSession, verifyPin, refuses role owner (403), sets `pin_hash` null + `active` false, deletes all the person's `sessions` and their `push_device_` rows (`payload->>employeeId`). The owner re-enables them in Employee Access. Live check: no token → 401 "Not logged in.". **Never clicked through with a real login.**
 3. **iPhone-only + status bar** (asked for by Claude in Chrome): `TARGETED_DEVICE_FAMILY = 1` (pbxproj, both configs; no iPad screenshots needed). `capacitor.config.json` `contentInset: "never"` (also in the untracked ios/App/App/capacitor.config.json; Codemagic's `npx cap sync` regenerates it). Info.plist: `UIViewControllerBasedStatusBarAppearance` false + `UIStatusBarStyle` LightContent (white clock over the navy header). CSS at the end of App.css: `.tab-nav { top: env(safe-area-inset-top) }`, a fixed navy `body::before` band the height of the status bar (z 42, above tab-nav 40), and safe-area padding/offsets for `.login-screen`, the phone `.tab-menu-panel`, `.homepage-lightbox(-close)`, `.news-modal-overlay`, and a navy top border on `.report-overlay` (the border keeps its sticky `.report-bar` below the clock). env() = 0 in normal browser tabs, so no desktop change. The home-screen web app (status bar black-translucent) gets the same fix live now. **The native part needs the new build. Not seen on a real iPhone**: clean `CI=true npm run build` only.
 
-**What the user still has to do, in order**
+**What the user had to do, in order (steps 1–4 DONE 2026-12-03, except the on-phone check in step 2)**
 1. **Codemagic → Start new build** (branch main, workflow "iPhone app -> App Store Connect"). Manual trigger only, and Claude can't start it (no Codemagic access). The build number is Codemagic's `$BUILD_NUMBER` (the user expects 5; attach whatever is newest). Wait for processing in App Store Connect → TestFlight → iOS Builds, then attach it to 1.0 in place of Build 3.
 2. Check on their phone (from the new build) that the tab bar stops under the clock while scrolling, and the clock is white.
 3. Finish the submission with Claude in Chrome (`APP_STORE_SUBMISSION_STEPS.md`):
@@ -36,6 +48,10 @@
 - 5.1.1(v) account deletion: now handled.
 - If the reviewer taps Delete my login on the demo account, it's deactivated: re-activate + Set PIN again and reply in Resolution Center.
 - Push needs `APNS_KEY_ID/TEAM_ID/PRIVATE_KEY/BUNDLE_ID` on both Vercel projects. **Still unconfirmed** whether they're set. Test via Setup → iPhone App before announcing.
+
+</details>
+
+**Next for the iPhone app**: wait for Apple's two emails (review takes up to ~48 h). If there's a rejection, the user pastes Apple's full Resolution Center message here; fix it first, then reply. When it shows *Pending Developer Release* and unlisted is approved: **Release This Version** → a few hours later check that `https://apps.apple.com/us/app/id6838362098` shows **Get** → before announcing, confirm the roster is active with correct cell numbers, run "Make managers from a list", and test push → send the link to staff (text/email, a News post, QR codes).
 
 ### Other things waiting on the user (rolled up 2026-12-03; details in the entries below)
 - Re-paste `apps-script/leadership-emails.gs` into the leadership Apps Script project (keep RECIPIENTS) and remove Laura Kenney from RECIPIENTS.
