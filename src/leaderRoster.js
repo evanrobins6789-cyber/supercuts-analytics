@@ -20,7 +20,7 @@ export const LEADER_ROSTER_SECTIONS = [
     role: "Area Supervisors",
     leaders: [
       { name: "Allie Clifford", storeCodes: ["82734", "80108", "81475", "80095", "80952"] },
-      { name: "Brandy DiGiacomo", storeCodes: ["81416", "89080", "82262"] },
+      { name: "Brandy DiGiacomo", storeCodes: ["81416", "89080", "82262", "81696"] }, // 81696 West Chester added 2026-12-04
       { name: "Christina Nole", storeCodes: ["80185", "82179"] },
       { name: "Erik Petner", storeCodes: ["80661", "81092", "8919"] },
       { name: "Jennifer Sutton", storeCodes: ["81729", "80684", "80354", "80358"] },
@@ -53,9 +53,13 @@ export function getLeaderForStoreCode(code) {
 // (serverAuth.js withExtraStores) for every request, so it survives re-uploads.
 // User, 2026-12-04: Katie Ingram also sees LouAnne's and Kate's stores;
 // LouAnne also sees Kate's (Bear, Middletown). Nobody loses stores.
+// Later 2026-12-04: Katie Ingram also sees Brandy's stores. Brandy is listed
+// with her own stores so the new West Chester (81696) reaches her login
+// before a roster upload adds it to her employees row.
 const EXTRA_STORE_ACCESS = [
-  { name: "Katie Ingram", alsoSeesStoresOf: ["LouAnne Costanzo (GF)", "Kate Phillips"] },
+  { name: "Katie Ingram", alsoSeesStoresOf: ["LouAnne Costanzo (GF)", "Kate Phillips", "Brandy DiGiacomo"] },
   { name: "LouAnne Costanzo (GF)", alsoSeesStoresOf: ["Kate Phillips"] },
+  { name: "Brandy DiGiacomo", alsoSeesStoresOf: ["Brandy DiGiacomo"] },
 ];
 
 // "LouAnne Costanzo (GF)" / "Louanne  Costanzo" → "louanne costanzo"

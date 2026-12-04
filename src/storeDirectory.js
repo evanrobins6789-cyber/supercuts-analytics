@@ -64,6 +64,7 @@ export const STORE_CODE_TO_NAME = {
   "80793": "Avondale",
   "82817": "Kennett Square",
   "82265": "Pike Creek",
+  "81696": "West Chester", // new store, opening Dec 2026 (Leases tab calls the site "Dilworthtown")
 };
 
 // Known cases where a store is spelled differently across different report
@@ -75,6 +76,7 @@ const ALIASES = {
   'valley view': '82262',      // old name — stylist report may still call this "Valley View"
   'morrell plaza': '80684',    // Master Salon List calls this "Morrell"
   'sinking springs': '80014',  // Master Salon List calls this "Sinking Spring" (singular)
+  'dilworthtown': '81696',     // West Chester's lease/shopping-center name
 };
 
 function normalize(name) {
