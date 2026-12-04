@@ -376,3 +376,9 @@ export function storeSpendVsBudget(orders, history, weeklyHistory, period, today
     totals: { spent: sum('spent'), totalBudget: sum('totalBudget'), product: sum('product'), color: sum('color'), other: sum('other'), orders: rows.reduce((t, r) => t + r.orders, 0) },
   };
 }
+
+// Order emails sent to these addresses aren't store orders and are not
+// tracked (the server answers OK so the email is marked read and stops
+// retrying). User, 2026-12-04: scphillyfreecuts@gmail.com = the trainer's orders.
+export const IGNORED_ORDER_ADDRESSES = ['scphillyfreecuts@gmail.com'];
+export const isIgnoredOrder = to => IGNORED_ORDER_ADDRESSES.some(a => String(to || '').toLowerCase().includes(a));

@@ -18,7 +18,7 @@ import {
   buildWeeklyRecord,
   mergeWeeklyIntoHistory,
 } from '../src/parser.js';
-import { parseCosmoProfOrder, ordersKeyFor, orderId } from '../src/productOrders.js';
+import { parseCosmoProfOrder, ordersKeyFor, orderId, isIgnoredOrder } from '../src/productOrders.js';
 
 const SUPABASE_URL = process.env.REACT_APP_SUPABASE_URL || '';
 // Service role (2026-11-20): weekly_report is locked to the server, so the
@@ -95,6 +95,7 @@ const BODY_HANDLERS = {
   // loss_prevention table (never weekly_report). Keyed by order number, so a
   // re-sent email just replaces the same order.
   product_order: async ({ text, html, to, subject, receivedISO }) => {
+    if (isIgnoredOrder(to)) return `Skipped: ${subject || 'order'} went to ${to}, which isn't tracked (trainer orders).`;
     const order = parseCosmoProfOrder({ text, html, to, subject, receivedISO });
     if (!order.date) throw new Error('Could not find the order date.');
     if (!order.code) throw new Error(`Could not tell which store this order is for (to: ${to || 'unknown'}).`);
