@@ -2369,3 +2369,9 @@ body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 
   .setup-nav-btn { padding: 8px 11px; min-height: 36px; }
   .setup-home-grid { grid-template-columns: 1fr; }
 }
+
+/* Product Orders: spent vs budget, every store (2026-12-04) */
+.po-svb .po-head { flex-wrap: wrap; gap: 8px; }
+.po-svb-select { padding: 6px 10px; border: 1px solid #cfd6e4; border-radius: 8px; font-size: 14px; background: #fff; }
+.po-row--none { cursor: default; }
+.po-row--none:hover { background: transparent; }

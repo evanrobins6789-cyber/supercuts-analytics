@@ -17,7 +17,7 @@ import {
 } from './auth';
 import { SALON_CHECK_MAX_PHOTOS, activeChecklist, checklistItems, visitChecklist, scoreSalonCheck, salonCheckList, salonCheckPhotoPaths } from './salonCheck';
 import { LP_RULES, parseLpSalesFile, parseLpAttendanceFile, parseLpRegisterFile, mergeLpDays, lpMonthPayload, analyzeLp, lpDefaultRange } from './lossPrevention';
-import { ORDER_RULES, analyzeOrders, classifyOrderItem, isToolItem, NOT_SOLD_DAYS } from './productOrders';
+import { ORDER_RULES, analyzeOrders, classifyOrderItem, isToolItem, NOT_SOLD_DAYS, halfMonthsBack, storeSpendVsBudget, orderBudgetPeriod } from './productOrders';
 import { LEADER_ROSTER_SECTIONS as REAL_LEADER_ROSTER_SECTIONS, getLeaderForStoreCode as realGetLeaderForStoreCode } from './leaderRoster';
 import { isPresenting, initPresenterMode, setPresenterMode, presenterView, fakeLeaderSections, fakePersonName, initViewAsDl, setViewAsDl, isWriteBlocked, PRESENTER_BLOCKED_ERROR } from './presenter';
 import { filterPayload, filterDailyHistory } from './scopeFilter';
@@ -8888,6 +8888,74 @@ function OrderStoreDetail({ row: r, query, onClose }) {
   );
 }
 
+// Every store, spent vs its total Budgets-tab budget for one half-month,
+// including stores with no orders yet (user, 2026-12-04).
+function SpendVsBudget({ orders, history, weeklyHistory, todayISO }) {
+  const periods = useMemo(() => halfMonthsBack(todayISO, 6), [todayISO]);
+  const [pKey, setPKey] = useState(periods[0].key);
+  const period = periods.find(p => p.key === pKey) || periods[0];
+  const data = useMemo(() => storeSpendVsBudget(orders, history, weeklyHistory, period, todayISO), [orders, history, weeklyHistory, period, todayISO]);
+  const detailRows = useMemo(() => analyzeOrders(orders, history, weeklyHistory, period.start, period.end, todayISO), [orders, history, weeklyHistory, period, todayISO]);
+  const [open, setOpen] = useState(null);
+  const closeOpen = useCallback(() => setOpen(null), []);
+  const [q, setQ] = useState('');
+  const query = q.trim().toLowerCase();
+  const rows = data.rows.filter(r => !query || [lpStoreName(r.code), r.code, getLeaderForStoreCode(r.code)?.leaderName].some(v => poNorm(v).includes(query)));
+  const openRow = open ? detailRows.find(r => r.code === open) : null;
+  const d = iso => fmtDateShortLp(iso);
+  const withOrders = data.rows.filter(r => r.orders > 0).length;
+  const over = data.rows.filter(r => r.pct != null && r.pct > 1).length;
+  return (
+    <div className="lp-review po-svb">
+      <div className="po-head">
+        <p className="section-label">Spent vs budget, every store</p>
+        <select className="po-svb-select" value={period.key} onChange={e => setPKey(e.target.value)}>
+          {periods.map((p, i) => <option key={p.key} value={p.key}>{d(p.start)} – {d(p.end)}{i === 0 ? ' (this half-month)' : ''}</option>)}
+        </select>
+      </div>
+      <p className="section-hint">
+        Everything ordered from {d(period.start)} – {d(period.end)}{!data.periodOver && ' so far'} vs the store's total budget on the Budgets tab
+        (40% of retail + 10% of color + 10% of Signature Service sales from {d(period.salesStart)} – {d(period.salesEnd)}). Tap a store with orders to see them.
+      </p>
+      <div className="po-tiles">
+        <div className="po-tile"><span className="po-tile-label">Spent</span><span className="po-tile-val">{fmt$(data.totals.spent)}</span></div>
+        <div className="po-tile"><span className="po-tile-label">Total budget</span><span className="po-tile-val">{fmt$(data.totals.totalBudget)}</span></div>
+        <div className="po-tile"><span className="po-tile-label">Used</span><span className="po-tile-val">{data.totals.totalBudget > 0 ? lpPct(data.totals.spent / data.totals.totalBudget) : '—'}</span></div>
+        <div className="po-tile"><span className="po-tile-label">Stores ordered</span><span className="po-tile-val">{withOrders} of {data.rows.length}</span></div>
+        <div className="po-tile"><span className="po-tile-label">Over budget</span><span className="po-tile-val">{over}</span></div>
+      </div>
+      <div className="po-search">
+        <SearchBox value={q} onChange={setQ} placeholder="Search store or DL" />
+        {query && <span className="po-search-note">{rows.length} of {data.rows.length} match</span>}
+      </div>
+      {rows.length ? (
+        <div className="ledger-scroll">
+          <table className="ledger-table lp-table po-table">
+            <thead><tr><th>Store</th><th>Spent vs total budget</th><th>Product vs retail</th><th>Color vs supply</th><th className="po-r">Other</th><th className="po-r">Orders</th><th></th></tr></thead>
+            <tbody>
+              {rows.map(r => {
+                const clickable = r.orders > 0;
+                return (
+                  <tr key={r.code} className={`po-row ${clickable ? '' : 'po-row--none'}`} onClick={clickable ? () => setOpen(r.code) : undefined}>
+                    <td><span className="po-store">{lpStoreName(r.code)}</span><span className="po-period">{getLeaderForStoreCode(r.code)?.leaderName || 'Unassigned'}</span></td>
+                    <td>{r.orders || r.totalBudget != null ? <OrderBudgetCell spent={r.spent} budget={r.totalBudget} /> : <span className="lp-muted">—</span>}</td>
+                    <td>{r.orders ? <OrderBudgetCell spent={r.product} budget={r.retailBudget} /> : <span className="lp-muted">{r.retailBudget != null ? `${fmt$(r.retailBudget)} budget` : '—'}</span>}</td>
+                    <td>{r.orders ? <OrderBudgetCell spent={r.color} budget={r.supplyBudget} /> : <span className="lp-muted">{r.supplyBudget != null ? `${fmt$(r.supplyBudget)} budget` : '—'}</span>}</td>
+                    <td className="po-r po-amt">{r.other ? fmt$(r.other) : <span className="lp-muted">—</span>}</td>
+                    <td className="po-r">{r.orders || <span className="lp-muted">None yet</span>}</td>
+                    <td className="po-chev" aria-hidden="true">{clickable ? '›' : ''}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : <p className="empty-note">{query ? `Nothing matches "${q.trim()}".` : `No sales on file for ${d(period.salesStart)} – ${d(period.salesEnd)} and no orders, so there's nothing to show.`}</p>}
+      {openRow && <OrderStoreDetail row={openRow} query="" onClose={closeOpen} />}
+    </div>
+  );
+}
+
 function ProductOrdersView({ orders, history, weeklyHistory }) {
   const todayISO = useMemo(() => new Date().toISOString().slice(0, 10), []);
   const fallback = useMemo(() => {
@@ -8922,17 +8990,23 @@ function ProductOrdersView({ orders, history, weeklyHistory }) {
   const noSales = rows.filter(r => !r.salesKnown).length;
   const hasAny = Object.keys(orders || {}).length > 0;
 
+  const svb = <SpendVsBudget orders={orders} history={history} weeklyHistory={weeklyHistory} todayISO={todayISO} />;
   if (!hasAny) {
     return (
+      <>
+      {svb}
       <p className="empty-note">
         No orders yet. In the supercutsdataai Gmail, add a filter that labels CosmoProf order confirmations
         <code> SC-ProductOrders</code>, and update the Apps Script from Setup → Email Reports (it now reads order emails).
         Orders show up here after the next run.
       </p>
+      </>
     );
   }
   return (
     <>
+      {svb}
+      <p className="section-label" style={{ marginTop: 24 }}>Order details</p>
       <p className="section-hint">CosmoProf orders vs each store's Budgets-tab budget for that half-month: product vs Retail, color vs Supply.</p>
       <DateRangeBar start={start} end={end} onChange={(s, e) => setRange({ start: s, end: e })} />
 
@@ -10272,6 +10346,8 @@ function buildAIContext(report, fallbackEmployeesByStore, history, weeklyHistory
     const oRows = analyzeOrders(lpData.orders, history, weeklyHistory, oStart, lpToday, lpToday);
     lines.push('');
     lines.push(`PRODUCT ORDERS (owner-only Loss Prevention → Product Orders), ${oStart} through ${lpToday}: vendor (CosmoProf) orders per store per half-month, product held to the Budgets tab's Retail budget and color to its Supply budget (budget set from the half-month before). Flags: over budget, under ${Math.round(ORDER_RULES.underPct * 100)}% once the half-month is over, a lopsided product/color mix, and items that aren't product or color. Items to review, not proof of anything:`);
+    const svb = storeSpendVsBudget(lpData.orders, history, weeklyHistory, orderBudgetPeriod(lpToday), lpToday);
+    lines.push(`  Every store, this half-month (${svb.period.start} to ${svb.period.end}, so far): everything ordered vs the Budgets tab's TOTAL budget (retail + supply + Signature Service). Company: $${Math.round(svb.totals.spent)} of $${Math.round(svb.totals.totalBudget)}. Per store: ${svb.rows.map(r => `${STORE_CODE_TO_NAME[r.code] || r.code} $${Math.round(r.spent)} of ${r.totalBudget != null ? `$${Math.round(r.totalBudget)}` : 'no budget'}${r.orders ? '' : ' (no orders yet)'}`).join('; ')}.`);
     oRows.forEach(r => lines.push(`  ${STORE_CODE_TO_NAME[r.code] || r.code}, ${r.period.start} to ${r.period.end}${r.periodOver ? '' : ' (so far)'}: product $${Math.round(r.product)} vs retail budget ${r.retailBudget != null ? `$${Math.round(r.retailBudget)}` : 'n/a'}, color $${Math.round(r.color)} vs supply budget ${r.supplyBudget != null ? `$${Math.round(r.supplyBudget)}` : 'n/a'}, other $${Math.round(r.other)}${r.otherLines.length ? ` (${r.otherLines.map(l => l.name).slice(0, 8).join(', ')})` : ''}${r.flags.length ? `. FLAGS: ${r.flags.join('; ')}` : '. No flags.'}`));
   }
 

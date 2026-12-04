@@ -332,3 +332,47 @@ export function analyzeOrders(orders, history, weeklyHistory, start, end, todayI
 // Saved shape: lp_orders_YYYY-MM = { orders: { [orderNo]: order } }.
 export const ordersKeyFor = order => `lp_orders_${String(order.date || '').slice(0, 7)}`;
 export const orderId = order => String(order.orderNo || `${order.code}|${order.date}|${order.total}`);
+
+// ─── Every store: spent vs total budget for one half-month ──────────────────
+// User (2026-12-04): see spent vs the Budgets tab's total budget for every
+// salon, including stores with no orders yet. Total budget = the Budgets
+// tab's totalBudget (retail 40% + supply 10% + Signature Service 10%, plus
+// Exeter's $35), from the half-month before. Spent = everything on the
+// store's orders placed in the half-month (product + color + other).
+// Stores listed = every store with sales in the budget window or an order.
+export function halfMonthsBack(todayISO, n = 6) {
+  const out = [];
+  let p = orderBudgetPeriod(todayISO);
+  for (let i = 0; i < n; i++) { out.push(p); p = orderBudgetPeriod(addDays(p.start, -1)); }
+  return out;
+}
+export function storeSpendVsBudget(orders, history, weeklyHistory, period, todayISO) {
+  const p = period;
+  const totals = getRangeTotals(history, weeklyHistory, p.salesStart, p.salesEnd);
+  const spent = {};
+  Object.values(orders || {}).forEach(o => {
+    if (!o?.date || !o.code || o.date < p.start || o.date > p.end) return;
+    const s = spent[o.code] || (spent[o.code] = { product: 0, color: 0, other: 0, orders: 0 });
+    s.orders += 1;
+    (o.lines || []).forEach(l => { s[l.kind] = (s[l.kind] || 0) + (l.amount || 0); });
+  });
+  const codes = new Set([...Object.keys(totals), ...Object.keys(spent)]);
+  const rows = [...codes].map(code => {
+    const t = totals[code];
+    const b = t ? computeStoreBudget({ ...historyTotalsToReportShape(t), code }) : null;
+    const s = spent[code] || { product: 0, color: 0, other: 0, orders: 0 };
+    const total = r2(s.product + s.color + s.other);
+    return {
+      code, orders: s.orders, product: r2(s.product), color: r2(s.color), other: r2(s.other), spent: total,
+      retailBudget: b ? r2(b.retailBudget) : null, supplyBudget: b ? r2(b.supplyBudget) : null,
+      ssBudget: b ? r2(b.ssBudget) : null, totalBudget: b ? r2(b.totalBudget) : null,
+      pct: b && b.totalBudget > 0 ? total / b.totalBudget : null,
+    };
+  });
+  rows.sort((a, b) => ((b.pct ?? -1) - (a.pct ?? -1)) || (b.spent - a.spent) || (STORE_CODE_TO_NAME[a.code] || a.code).localeCompare(STORE_CODE_TO_NAME[b.code] || b.code));
+  const sum = k => r2(rows.reduce((t, r) => t + (r[k] || 0), 0));
+  return {
+    period: p, periodOver: p.end < todayISO, rows,
+    totals: { spent: sum('spent'), totalBudget: sum('totalBudget'), product: sum('product'), color: sum('color'), other: sum('other'), orders: rows.reduce((t, r) => t + r.orders, 0) },
+  };
+}
