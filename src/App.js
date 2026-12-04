@@ -43,6 +43,7 @@ import { CouponsTab, couponsContext, couponPresets } from './coupons';
 import { CollectiveGoalBars } from './CollectiveGoalBars';
 import { MaintenanceRequestWidget, MaintenanceSetupTab } from './maintenance';
 import { startPush, stopPush, sendPushNotification, PushSetupTab } from './push';
+import { ScreensSetupTab, loadScreens, signageContext } from './signage';
 import { loadHistoryFast, clearHistoryCache } from './historyLoader';
 import { parseManagerListGrid, planManagerPromotions, PLAN_STATUS_LABELS } from './managerList';
 import { collectiveGoal, goalPace, goalHeat, GIFT_CARD_GOAL_PERIODS, giftCardPeriodFor, giftCardPeriodGoal, periodThrough, periodPace } from './goalProgress';
@@ -10406,6 +10407,7 @@ const SETUP_SECTIONS = [
   { key: 'hsa', label: 'HSA' },
   { key: 'maintenance', label: 'Maintenance' },
   { key: 'iphone', label: 'iPhone App' },
+  { key: 'screens', label: 'TV Screens' },
   { key: 'leases', label: 'Leases' },
   { key: 'presenter', label: 'Presenter Mode, DL & Manager View' },
 ];
@@ -11600,6 +11602,7 @@ function SetupTab({ pushToken, configured, section, onSection, managersProps, mi
       {section === 'hsa' && <HsaSetupTab {...hsaProps} />}
       {section === 'maintenance' && <MaintenanceSetupTab />}
       {section === 'iphone' && <PushSetupTab token={pushToken} />}
+      {section === 'screens' && <ScreensSetupTab token={pushToken} />}
       {section === 'leases' && <LeaseAdminSetupTab {...leaseAdminProps} />}
       {section === 'presenter' && <PresenterSetupTab {...presenterProps} />}
 
@@ -12015,6 +12018,7 @@ export default function App() {
   // handlers below, which are memoized once, know whether to capture it.
   const [lpData, setLpData] = useState({ sales: {}, att: {}, reg: {}, appt: {}, apptstaff: {}, orders: {} });
   const [couponTilly, setCouponTilly] = useState(null); // owner-only: last 30 days of ad coupon numbers for Tilly (src/coupons.js)
+  const [screensTilly, setScreensTilly] = useState(null); // owner-only: TV screens config + check-ins for Tilly (src/signage.js)
   const [lpStatus, setLpStatus] = useState({ loaded: false, error: null });
   const lpRef = useRef(lpData);
   useEffect(() => { lpRef.current = lpData; }, [lpData]);
@@ -12267,6 +12271,14 @@ export default function App() {
     if (currentUser?.role !== 'owner') { setCouponTilly(null); return; }
     const last30 = couponPresets()[2];
     couponStats(currentUser.token, last30.start, last30.end).then(res => setCouponTilly(res.ok ? res : null));
+  }, [currentUser]);
+
+  // TV screens (owner only, src/signage.js) for Tilly: playlists, rules and
+  // which TVs are online, fetched once per login. Edits in Setup → TV Screens
+  // aren't reflected until the next login.
+  useEffect(() => {
+    if (currentUser?.role !== 'owner') { setScreensTilly(null); return; }
+    loadScreens(currentUser.token).then(res => setScreensTilly(res.ok ? res : null));
   }, [currentUser]);
 
   // Tillie's Nest points summary for the AI assistant's context — own
@@ -14137,7 +14149,7 @@ export default function App() {
       </main>
       <AccountFooter token={currentUser.token} canDelete={currentUser.role !== 'owner' && !viewing && !presenting}
         onDeleted={() => { showToast('Your login was deleted.'); handleLogout(); }} />
-      {SHOW_TILLY &&<AIChatWidget key={`${presenting ? 'chat-presenting' : 'chat-live'}-${viewing ? viewAs.name : ''}`} report={d.report} fallbackEmployeesByStore={d.fallbackEmployeesByStore} history={d.history} weeklyHistory={d.weeklyHistory} goals={d.goals} reviews={d.reviews} employeeRoster={d.employeeRoster} reviewNotes={d.reviewNotes} goldCombs={d.goldCombs} managers={d.managers} milestoneGoals={d.milestoneGoals} news={d.news} events={events} points={d.pointsSummary} hsaSignups={d.hsaSignups} leases={u.role === 'owner' ? d.leases : null} newsReads={d.newsReads} giftCardHistory={u.role === 'owner' ? d.giftCardHistory : null} lpData={u.role === 'owner' ? (d.lpData || lpData) : null} focusStylists={d.focusStylists} salonChecks={d.salonChecks} salonQuestions={salonQuestions} payTracker={viewing ? viewTeamPayTracker : (payTracker || teamPayTracker)} myNumbersSummary={viewing ? null : myNumbersSummary} extraContext={u.role !== 'owner' ? (canSchedule ? schedTilly : null) : () => [schedTilly(), focusStoresContext(d.focusStores, d.goals, (code, mk) => focusMonthSales(mk)?.[code]?.sales || null, getCurrentMonthRange().end, code => STORE_CODE_TO_NAME[code] || `Store ${code}`), viewing ? '' : couponsContext(couponTilly)].filter(Boolean).join('\n\n')} rankToken={!viewing && (u.role === 'manager' || u.role === 'district_leader') ? currentUser.token : null} />}
+      {SHOW_TILLY &&<AIChatWidget key={`${presenting ? 'chat-presenting' : 'chat-live'}-${viewing ? viewAs.name : ''}`} report={d.report} fallbackEmployeesByStore={d.fallbackEmployeesByStore} history={d.history} weeklyHistory={d.weeklyHistory} goals={d.goals} reviews={d.reviews} employeeRoster={d.employeeRoster} reviewNotes={d.reviewNotes} goldCombs={d.goldCombs} managers={d.managers} milestoneGoals={d.milestoneGoals} news={d.news} events={events} points={d.pointsSummary} hsaSignups={d.hsaSignups} leases={u.role === 'owner' ? d.leases : null} newsReads={d.newsReads} giftCardHistory={u.role === 'owner' ? d.giftCardHistory : null} lpData={u.role === 'owner' ? (d.lpData || lpData) : null} focusStylists={d.focusStylists} salonChecks={d.salonChecks} salonQuestions={salonQuestions} payTracker={viewing ? viewTeamPayTracker : (payTracker || teamPayTracker)} myNumbersSummary={viewing ? null : myNumbersSummary} extraContext={u.role !== 'owner' ? (canSchedule ? schedTilly : null) : () => [schedTilly(), focusStoresContext(d.focusStores, d.goals, (code, mk) => focusMonthSales(mk)?.[code]?.sales || null, getCurrentMonthRange().end, code => STORE_CODE_TO_NAME[code] || `Store ${code}`), viewing ? '' : couponsContext(couponTilly), viewing ? '' : signageContext(screensTilly)].filter(Boolean).join('\n\n')} rankToken={!viewing && (u.role === 'manager' || u.role === 'district_leader') ? currentUser.token : null} />}
     </div>
     </HundredDayContext.Provider>
     </FocusNamesContext.Provider>

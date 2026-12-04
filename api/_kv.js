@@ -33,12 +33,13 @@ const PAGE_BYTES = 3 * 1024 * 1024; // keep each response well under Vercel's 4.
 const BATCH = 3;
 
 // iPhone push device rows (api/_push.js): owner-only to read, never written here.
-const OWNER_ONLY_PREFIXES = ['push_device_', 'manager_emails'];
+const OWNER_ONLY_PREFIXES = ['push_device_', 'manager_emails', 'signage_'];
 const ownerOnly = (employee, key) => employee.role !== 'owner' && OWNER_ONLY_PREFIXES.some(p => String(key).startsWith(p));
 // Push device rows are written only by api/_push.js. manager_emails (Shear
 // Check "Send to Manager", 2026-12-03) is owner-only to read, but the owner
 // saves it from Setup → Managers.
-const NO_WRITE_PREFIXES = ['push_device_'];
+// signage_ (TV screens) rows are written only by api/_screens.js.
+const NO_WRITE_PREFIXES = ['push_device_', 'signage_'];
 
 const canWrite = (employee, key) => !NO_WRITE_PREFIXES.some(p => String(key).startsWith(p)) && (employee.role === 'owner' || SHARED_WRITE_KEYS.has(key) || SHARED_WRITE_PREFIXES.some(p => key.startsWith(p)));
 

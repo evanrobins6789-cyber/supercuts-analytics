@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Screen</title>
+<!--
+  TV screen player (2026-12-04). Each in-store TV's Raspberry Pi opens
+  /screen.html?store=CODE&tv=N full-screen (public/pi-setup.sh sets that up).
+  Options: &rotate=90|270 for a TV mounted sideways; &manifest=URL&preview=1
+  is how Setup → TV Screens previews a TV without checking in as it.
+
+  It checks in with /api/scoped-data screens-seen (every 15 min; that's how
+  Setup shows "last seen" and how the player learns the manifest URL), then
+  reads the manifest straight from Supabase Storage every minute. Every
+  picture/video is kept in IndexedDB, so the screen keeps playing with no
+  internet, and a reboot with no internet still plays the last content.
+  Nothing on the SD card ever has to change for new content.
+-->
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+  #stage { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; overflow: hidden; background: #000; }
+  #stage.rot90, #stage.rot270 { width: 100vh; height: 100vw; left: 50%; top: 50%; }
+  #stage.rot90 { transform: translate(-50%, -50%) rotate(90deg); }
+  #stage.rot270 { transform: translate(-50%, -50%) rotate(270deg); }
+  .layer { position: absolute; inset: 0; opacity: 0; transition: opacity 0.8s ease; }
+  .layer.on { opacity: 1; }
+  .layer img, .layer video { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
+  .layer.cover img, .layer.cover video { object-fit: cover; }
+  #note { position: absolute; left: 0; right: 0; bottom: 4vh; text-align: center; color: #666; font: 2vh/1.4 system-ui, sans-serif; }
+  #badge { position: absolute; right: 1vh; top: 1vh; color: #fff; background: rgba(0,0,0,0.6); font: 1.6vh system-ui, sans-serif; padding: 0.4vh 1vh; border-radius: 0.6vh; display: none; }
+</style>
+</head>
+<body>
+<div id="stage"><div class="layer" id="a"></div><div class="layer" id="b"></div><div id="note"></div></div>
+<div id="badge"></div>
+<script>
+(function () {
+  'use strict';
+  var params = new URLSearchParams(location.search);
+  var STORE = (params.get('store') || '').trim();
+  var TV = parseInt(params.get('tv') || '1', 10) || 1;
+  var PREVIEW = params.get('preview') === '1';
+  var ROTATE = params.get('rotate');
+  var MANIFEST_POLL_MS = 60 * 1000;
+  var CHECKIN_MS = 15 * 60 * 1000;
+  var LS_MANIFEST = 'signage_manifest_v1';
+  var LS_MANIFEST_URL = 'signage_manifest_url_v1';
+
+  var stage = document.getElementById('stage');
+  var note = document.getElementById('note');
+  var badge = document.getElementById('badge');
+  var layers = [document.getElementById('a'), document.getElementById('b')];
+  if (ROTATE === '90' || ROTATE === '270') stage.className = 'rot' + ROTATE;
+  if (PREVIEW) { badge.style.display = 'block'; badge.textContent = 'Preview · store ' + STORE + ' · TV ' + TV; document.body.style.cursor = 'default'; }
+
+  function setNote(text) { note.textContent = text || ''; }
+  function today() {
+    var d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  // ---- Same as pickRule in src/signageRules.js: KEEP THE TWO IN SYNC ----
+  function pickRule(rules, playlists, store, tv, day) {
+    var fits = (rules || []).filter(function (r) {
+      return (!r.stores || r.stores.indexOf(String(store)) !== -1) &&
+        (!r.tv || r.tv === Number(tv)) &&
+        (!r.start || day >= r.start) &&
+        (!r.end || day <= r.end) &&
+        playlists[r.playlistId] && playlists[r.playlistId].items.length;
+    });
+    fits.sort(function (a, b) {
+      return ((b.start || b.end ? 1 : 0) - (a.start || a.end ? 1 : 0)) ||
+        (b.level - a.level) ||
+        ((b.tv ? 1 : 0) - (a.tv ? 1 : 0)) ||
+        String(b.createdAt).localeCompare(String(a.createdAt));
+    });
+    return fits[0] || null;
+  }
+
+  // ---- Local copy of every file (IndexedDB) ----
+  var dbPromise = null;
+  function db() {
+    if (!dbPromise) dbPromise = new Promise(function (resolve, reject) {
+      var req = indexedDB.open('signage', 1);
+      req.onupgradeneeded = function () { req.result.createObjectStore('media'); };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+    return dbPromise;
+  }
+  function idb(mode, fn) {
+    return db().then(function (d) {
+      return new Promise(function (resolve, reject) {
+        var tx = d.transaction('media', mode);
+        var out = fn(tx.objectStore('media'));
+        tx.oncomplete = function () { resolve(out && 'result' in out ? out.result : undefined); };
+        tx.onerror = function () { reject(tx.error); };
+      });
+    });
+  }
+  var getBlob = function (url) { return idb('readonly', function (s) { return s.get(url); }); };
+  var putBlob = function (url, blob) { return idb('readwrite', function (s) { s.put(blob, url); }); };
+  var allKeys = function () { return idb('readonly', function (s) { return s.getAllKeys(); }); };
+  var delBlob = function (url) { return idb('readwrite', function (s) { s.delete(url); }); };
+
+  function download(url) {
+    return getBlob(url).then(function (have) {
+      if (have) return have;
+      return fetch(url, { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.blob();
+      }).then(function (blob) { return putBlob(url, blob).then(function () { return blob; }); });
+    });
+  }
+
+  // ---- Playback ----
+  var playing = { key: null, items: [], fit: 'contain', urls: [] };
+  var idx = -1, front = 0, timer = null, playToken = 0;
+
+  function clearTimer() { if (timer) { clearTimeout(timer); timer = null; } }
+
+  function show(i) {
+    clearTimer();
+    var token = ++playToken;
+    var items = playing.items;
+    if (!items.length) return;
+    idx = i % items.length;
+    var it = items[idx];
+    var back = 1 - front;
+    var layer = layers[back];
+    layer.className = 'layer' + (playing.fit === 'cover' ? ' cover' : '');
+    layer.innerHTML = '';
+    var el;
+    var next = function () { if (token === playToken) show(idx + 1); };
+    if (it.type === 'video') {
+      el = document.createElement('video');
+      el.muted = true; el.autoplay = true; el.playsInline = true;
+      el.loop = items.length === 1;
+      el.src = it.objectUrl;
+      el.onended = next;
+      el.onerror = function () { timer = setTimeout(next, 2000); };
+      // A stuck video never ends: move on after its length + 30 s.
+      el.onloadedmetadata = function () {
+        if (items.length > 1 && isFinite(el.duration)) timer = setTimeout(next, (el.duration + 30) * 1000);
+      };
+      var p = el.play(); if (p && p.catch) p.catch(function () {});
+    } else {
+      el = document.createElement('img');
+      el.src = it.objectUrl;
+      if (items.length > 1) timer = setTimeout(next, (it.seconds || 10) * 1000);
+    }
+    layer.appendChild(el);
+    // Swap layers once the new one has something to show.
+    var swap = function () {
+      if (token !== playToken) return;
+      layer.classList.add('on');
+      layers[front].classList.remove('on');
+      var old = layers[front];
+      setTimeout(function () { if (!old.classList.contains('on')) old.innerHTML = ''; }, 900);
+      front = back;
+    };
+    if (it.type === 'video') el.addEventListener('playing', swap, { once: true }); else if (el.complete) swap(); else { el.onload = swap; el.onerror = swap; }
+  }
+
+  function startPlaylist(key, playlist, blobs) {
+    var oldUrls = playing.urls;
+    var items = [];
+    var urls = [];
+    playlist.items.forEach(function (it, i) {
+      if (!blobs[i]) return;
+      var u = URL.createObjectURL(blobs[i]);
+      urls.push(u);
+      items.push({ type: it.type, seconds: it.seconds, objectUrl: u, url: it.url });
+    });
+    playing = { key: key, items: items, fit: playlist.fit, urls: urls };
+    setNote('');
+    show(0);
+    // Free the old object URLs after the crossfade.
+    setTimeout(function () { oldUrls.forEach(function (u) { URL.revokeObjectURL(u); }); }, 3000);
+  }
+
+  function stopPlayback(message) {
+    clearTimer(); playToken++;
+    layers.forEach(function (l) { l.classList.remove('on'); l.innerHTML = ''; });
+    playing.urls.forEach(function (u) { URL.revokeObjectURL(u); });
+    playing = { key: null, items: [], fit: 'contain', urls: [] };
+    setNote(message);
+  }
+
+  var applying = false;
+  function apply(manifest) {
+    if (applying || !manifest) return Promise.resolve();
+    var rule = pickRule(manifest.rules, manifest.playlists || {}, STORE, TV, today());
+    if (!rule) {
+      if (playing.key !== 'none') { stopPlayback('Store ' + STORE + ' · TV ' + TV + ' · nothing is set to show here yet'); playing.key = 'none'; }
+      return Promise.resolve();
+    }
+    var playlist = manifest.playlists[rule.playlistId];
+    var key = rule.id + '|' + JSON.stringify(playlist);
+    if (key === playing.key) return Promise.resolve();
+    applying = true;
+    if (!playing.items.length) setNote('Loading…');
+    // Download everything first; keep showing the old content meanwhile.
+    return Promise.all(playlist.items.map(function (it) {
+      return download(it.url).catch(function () { return null; });
+    })).then(function (blobs) {
+      if (!blobs.some(Boolean)) { if (!playing.items.length) setNote('Waiting for internet to download this screen’s content…'); return; }
+      var missing = blobs.filter(function (b) { return !b; }).length;
+      // Something didn't download: play what we have, try again next poll.
+      startPlaylist(missing ? key + '|partial' + Date.now() : key, playlist, blobs);
+      if (!missing) cleanup(playlist);
+    }).then(function () { applying = false; }, function () { applying = false; });
+  }
+
+  // Drop files no longer in this TV's playlist.
+  function cleanup(playlist) {
+    var keep = {};
+    playlist.items.forEach(function (it) { keep[it.url] = true; });
+    allKeys().then(function (keys) { (keys || []).forEach(function (k) { if (!keep[k]) delBlob(k); }); }).catch(function () {});
+  }
+
+  // ---- Manifest + check-in ----
+  var manifestUrl = params.get('manifest') || localStorage.getItem(LS_MANIFEST_URL) || '';
+  var lastManifest = null;
+  try { lastManifest = JSON.parse(localStorage.getItem(LS_MANIFEST) || 'null'); } catch (e) { lastManifest = null; }
+
+  function pollManifest() {
+    if (!manifestUrl) return Promise.resolve();
+    var sep = manifestUrl.indexOf('?') === -1 ? '?' : '&';
+    return fetch(manifestUrl + sep + 'v=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (m) {
+        lastManifest = m;
+        try { localStorage.setItem(LS_MANIFEST, JSON.stringify(m)); } catch (e) {}
+      })
+      .catch(function () { /* offline: keep the last copy */ })
+      .then(function () { return apply(lastManifest); });
+  }
+
+  function checkIn() {
+    if (PREVIEW) return Promise.resolve();
+    var cachedCount = 0;
+    var rule = lastManifest ? pickRule(lastManifest.rules, lastManifest.playlists || {}, STORE, TV, today()) : null;
+    return allKeys().then(function (k) { cachedCount = (k || []).length; }, function () {}).then(function () {
+      return fetch('/api/scoped-data', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'screens-seen', store: STORE, tv: TV,
+          version: lastManifest && lastManifest.version,
+          playlistId: rule ? rule.playlistId : null,
+          items: playing.items.length, cached: cachedCount,
+          screen: screen.width + 'x' + screen.height,
+        }),
+      });
+    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (res) {
+        if (!res.ok) { if (!playing.items.length) setNote(res.j.error || 'Check-in failed'); return; }
+        if (res.j.manifestUrl && res.j.manifestUrl !== manifestUrl) {
+          manifestUrl = res.j.manifestUrl;
+          try { localStorage.setItem(LS_MANIFEST_URL, manifestUrl); } catch (e) {}
+          return pollManifest();
+        }
+      })
+      .catch(function () {});
+  }
+
+  // Reload the page once a night (~4:10 AM) to pick up player updates.
+  function scheduleNightlyReload() {
+    var now = new Date();
+    var next = new Date(now); next.setHours(4, 10, 0, 0);
+    if (next <= now) next.setDate(next.getDate() + 1);
+    setTimeout(function () { location.reload(); }, next - now);
+  }
+
+  if (!STORE) { setNote('This screen has no store code. Open /screen.html?store=CODE&tv=1'); return; }
+  if (lastManifest) apply(lastManifest);
+  checkIn().then(pollManifest);
+  setInterval(pollManifest, MANIFEST_POLL_MS);
+  setInterval(checkIn, CHECKIN_MS);
+  scheduleNightlyReload();
+})();
+</script>
+</body>
+</html>
