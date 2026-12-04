@@ -29,8 +29,8 @@ const PEOPLE_EVENTS = new Set(['screenshot', 'email_again', 'book_click']);
 // all-pairs for color blindness (2026-11-16). Aqua is under 3:1 contrast, so the
 // chart always has a legend and the By day table is the readable fallback.
 const SERIES = [
-  { key: 'view', label: 'Page views', color: '#2a78d6' },
-  { key: 'email_signup', label: 'Email signups', color: '#eb6834' },
+  { key: 'view', label: 'Visits', color: '#2a78d6' },
+  { key: 'email_signup', label: 'Coupon signups', color: '#eb6834' },
   { key: 'book_click', label: 'Book Now taps', color: '#1baf7a' },
 ];
 
@@ -176,7 +176,7 @@ function DailyChart({ byDay, start, end }) {
   };
   return (
     <div className="chart-card">
-      <p className="chart-title">By day</p>
+      <p className="chart-title">Each day</p>
       <div className="coupon-legend">
         {SERIES.map(s => <span key={s.key}><i style={{ background: s.color }} />{s.label}</span>)}
       </div>
@@ -192,39 +192,43 @@ function SourceBars({ bySource, total }) {
   const max = Math.max(1, ...rows.map(([, c]) => c.view));
   return (
     <div className="chart-card">
-      <p className="chart-title">Where visits came from</p>
-      {rows.length === 0 ? <p className="empty-note">No visits in this date range.</p> : (
+      <p className="chart-title">Where people came from</p>
+      {rows.length === 0 ? <p className="empty-note">No visits in these dates.</p> : (
         <div className="source-bars">
           {rows.map(([src, c]) => (
-            <div key={src || '_'} className="source-bar-row" title={`${sourceLabel(src)}: ${num(c.view)} page views, ${num(c.email_signup)} email signups (${pct(rateOf(c.email_signup, c))}), ${num(c.book_click)} Book Now (${pct(rateOf(c.book_click, c))})`}>
+            <div key={src || '_'} className="source-bar-row" title={`${sourceLabel(src)}: ${num(c.view)} visits, ${num(c.email_signup)} coupon signups (${pct(rateOf(c.email_signup, c))}), ${num(c.book_click)} Book Now (${pct(rateOf(c.book_click, c))})`}>
               <span className="source-bar-name">{sourceLabel(src)}</span>
               <span className="source-bar-track"><span className="source-bar-fill" style={{ width: `${(c.view / max) * 100}%` }} /></span>
               <span className="source-bar-value"><strong>{pct(total.view ? c.view / total.view : null)}</strong> · {num(c.view)}</span>
             </div>
           ))}
-          <p className="source-bar-note">Share of page views. Tag each ad's link with <code>?utm_source=facebook</code> (or google, instagram, flyer…) to see it here.</p>
+          <p className="source-bar-note">% of all visits. "No ad tag" means the link had no source on it: add <code>?utm_source=facebook</code> (or google, instagram, flyer…) to an ad's link to see it by name.</p>
         </div>
       )}
     </div>
   );
 }
 
-function CountsTable({ title, rows, firstHeader, showScreenshot }) {
+// One number with its % of people under it, e.g. "38" over "9%".
+function NumPct({ n, c }) {
+  return <>{num(n)}<span className="coupon-cell-pct">{pct(rateOf(n, c))}</span></>;
+}
+
+function CountsTable({ title, hint, rows, firstHeader, showScreenshot }) {
   return (
     <div className="chart-card">
       <p className="chart-title">{title}</p>
-      {rows.length === 0 ? <p className="empty-note">Nothing in this date range.</p> : (
+      {hint && <p className="coupon-table-hint">{hint}</p>}
+      {rows.length === 0 ? <p className="empty-note">Nothing in these dates.</p> : (
         <div className="ledger-scroll">
-          <table className="ledger-table">
+          <table className="ledger-table coupon-table">
             <thead>
               <tr>
                 <th style={{ textAlign: 'left' }}>{firstHeader}</th>
-                <th title="Every visit, repeat visits included">Page views</th>
-                <th title="Different phones/browsers">Unique visitors</th>
-                <th title="New email signups">Email signups</th>
-                <th title="Email signups as a % of unique visitors">Email %</th>
-                <th title="People who tapped Book Now">Book Now</th>
-                <th title="Book Now taps as a % of unique visitors">Book %</th>
+                <th title="Different phones/computers that opened the page">People</th>
+                <th title="Every time the page was opened, repeat visits included">Visits</th>
+                <th title="New email signups for the coupon, and % of people">Signed up</th>
+                <th title="People who tapped Book Now, and % of people">Book Now</th>
                 <th title="Coupon emails that went out">Emails sent</th>
                 {showScreenshot && <th title="Old screenshot-button taps (before the popup was removed)">Screenshot</th>}
               </tr>
@@ -233,12 +237,10 @@ function CountsTable({ title, rows, firstHeader, showScreenshot }) {
               {rows.map(([key, label, c]) => (
                 <tr key={key}>
                   <td style={{ textAlign: 'left' }}>{label}</td>
+                  <td>{num(c.viewers || c.view)}</td>
                   <td>{num(c.view)}</td>
-                  <td>{num(c.viewers)}</td>
-                  <td>{num(c.email_signup)}</td>
-                  <td>{pct(rateOf(c.email_signup, c))}</td>
-                  <td>{num(c.book_click)}</td>
-                  <td>{pct(rateOf(c.book_click, c))}</td>
+                  <td><NumPct n={c.email_signup} c={c} /></td>
+                  <td><NumPct n={c.book_click} c={c} /></td>
                   <td>{num(c.email_sent)}</td>
                   {showScreenshot && <td>{num(c.screenshot)}</td>}
                 </tr>
@@ -249,6 +251,37 @@ function CountsTable({ title, rows, firstHeader, showScreenshot }) {
       )}
     </div>
   );
+}
+
+// "in the last 30 days" / "this month" / "today" / "from Nov 1 to Nov 20"
+function rangeWords(preset, range) {
+  if (!preset) return `from ${shortDay(range.start)} to ${shortDay(range.end)}`;
+  if (preset.label === 'Today') return 'today';
+  if (preset.label === 'This month') return 'this month';
+  return `in the ${preset.label.toLowerCase()}`;
+}
+
+// A few plain sentences about the dates picked: how many people, how many
+// signed up / booked, the top source and (with 2+ ads that each had 20+
+// people) the ad where the most people signed up or booked.
+function QuickRead({ total: t, bySource, offerRows, when }) {
+  const people = t.viewers || t.view;
+  if (!people) return <div className="coupon-quickread"><p>No one opened an ad page {when}.</p></div>;
+  const lines = [
+    <><strong>{num(people)}</strong> {people === 1 ? 'person' : 'people'} opened an ad page {when}.</>,
+    <><strong>{num(t.email_signup)}</strong> signed up for the coupon ({pct(rateOf(t.email_signup, t))}) and <strong>{num(t.book_click)}</strong> tapped Book Now ({pct(rateOf(t.book_click, t))}).</>,
+  ];
+  const sources = Object.entries(bySource).filter(([, c]) => c.view).sort((a, b) => b[1].view - a[1].view);
+  if (sources.length && sources[0][0]) {
+    lines.push(<>Most came from <strong>{sourceLabel(sources[0][0])}</strong> ({pct(sources[0][1].view / t.view)} of visits).</>);
+  }
+  const acted = c => rateOf(c.email_signup + c.book_click, c) || 0;
+  const ads = offerRows.filter(([, , c]) => (c.viewers || c.view) >= 20);
+  if (ads.length > 1) {
+    const best = [...ads].sort((a, b) => acted(b[2]) - acted(a[2]))[0];
+    lines.push(<>Best ad: <strong>{best[1]}</strong>, where {pct(acted(best[2]))} of people signed up or tapped Book Now.</>);
+  }
+  return <div className="coupon-quickread">{lines.map((l, i) => <p key={i}>{l}</p>)}</div>;
 }
 
 export function CouponsTab({ token }) {
@@ -285,12 +318,12 @@ export function CouponsTab({ token }) {
   const t = s.total;
   const showScreenshot = t.screenshot > 0;
   const requested = t.email_signup + t.email_repeat;
+  const preset = presets.find(p => p.start === range.start && p.end === range.end);
 
   return (
     <div className="tab-content">
       <p className="section-hint">
-        Only you can see this tab. These numbers come from the ad coupon pages (supercutsoffer.com). Page views count
-        every visit; the percentages are out of <strong>unique visitors</strong> (different phones or browsers).
+        How people respond to the ad coupon pages on supercutsoffer.com. Only you can see this tab.
       </p>
 
       <div className="date-range-bar">
@@ -299,40 +332,44 @@ export function CouponsTab({ token }) {
         <span className="date-range-to">to</span>
         <input className="date-range-input" type="date" value={range.end} min={range.start} onChange={e => setRange(r => ({ ...r, end: e.target.value }))} />
         {presets.map(p => (
-          <button key={p.label} type="button" className="date-range-quick-btn" onClick={() => setRange({ start: p.start, end: p.end })}>{p.label}</button>
+          <button key={p.label} type="button" className={`date-range-quick-btn${preset === p ? ' coupon-preset-on' : ''}`} onClick={() => setRange({ start: p.start, end: p.end })}>{p.label}</button>
         ))}
         {offers.length > 1 && (
           <select className="date-range-input" value={offerFilter} onChange={e => setOfferFilter(e.target.value)}>
-            <option value="">All offers</option>
+            <option value="">All ads</option>
             {offers.map(o => <option key={o.slug} value={o.slug}>{o.headline}{o.sample ? ' (sample)' : ''}</option>)}
           </select>
         )}
       </div>
 
-      {state.error && <p className="empty-note lp-error">Couldn't load coupon numbers: {state.error}</p>}
+      {state.error && <p className="empty-note lp-error">Couldn't load the coupon numbers: {state.error}</p>}
       {state.loading && !data && <p className="empty-note">Loading coupon numbers…</p>}
 
       {data && (
         <>
+          <QuickRead total={t} bySource={s.bySource} offerRows={offerRows} when={rangeWords(preset, range)} />
           <div className="summary-grid">
-            <Tile label="Page views" value={num(t.view)} sub={`${num(t.viewers)} unique visitors`} hint="Every visit to the offer page, repeat visits included" />
-            <Tile label="Email signups" value={num(t.email_signup)} sub={`${pct(rateOf(t.email_signup, t))} of visitors`} hint="New emails, as a share of unique visitors" />
-            <Tile label="Book Now taps" value={num(t.book_click)} sub={`${pct(rateOf(t.book_click, t))} of visitors`} hint="People who tapped Book Now, as a share of unique visitors" />
-            <Tile label="Emails sent" value={num(t.email_sent)} sub={requested ? `${pct(t.email_sent / requested)} delivered` : 'none requested'} hint="Coupon emails that went out, out of every email request (repeats included)" />
+            <Tile label="People" value={num(t.viewers || t.view)} sub={`${num(t.view)} visits in all`} hint="Different phones/computers that opened an ad page. Visits counts every time, repeats included." />
+            <Tile label="Signed up" value={num(t.email_signup)} sub={`${pct(rateOf(t.email_signup, t))} of people`} hint="New email signups for the coupon" />
+            <Tile label="Tapped Book Now" value={num(t.book_click)} sub={`${pct(rateOf(t.book_click, t))} of people`} hint="People who tapped Book Now (opens Supercuts booking)" />
+            <Tile label="Coupon emails sent" value={num(t.email_sent)} sub={requested ? `${pct(t.email_sent / requested)} of requests` : 'none requested'} hint="Coupon emails that went out, out of every request (repeats included)" />
           </div>
           {(t.email_repeat > 0 || showScreenshot) && (
             <p className="section-hint">
-              {t.email_repeat > 0 && <>Also {num(t.email_repeat)} repeat email requests (same email again). </>}
-              {showScreenshot && <>{num(t.screenshot)} screenshot-button taps are from before the popup was removed; there won't be new ones.</>}
+              {t.email_repeat > 0 && <>{num(t.email_repeat)} times someone asked for the coupon again with the same email. </>}
+              {showScreenshot && <>{num(t.screenshot)} screenshot taps are from the old popup, which is gone now.</>}
             </p>
           )}
           <div className="coupon-chart-grid">
             <DailyChart byDay={s.byDay} start={range.start} end={range.end} />
             <SourceBars bySource={s.bySource} total={t} />
           </div>
-          <CountsTable title="By ad source (the ?utm_source= tag on the ad link)" firstHeader="Source" rows={sourceRows} showScreenshot={showScreenshot} />
-          <CountsTable title="By offer (each ad's link)" firstHeader="Offer" rows={offerRows} showScreenshot={showScreenshot} />
-          <CountsTable title="By day" firstHeader="Day" rows={dayRows} showScreenshot={showScreenshot} />
+          <CountsTable title="Each ad" hint="% = share of the people who opened that ad's page." firstHeader="Ad" rows={offerRows} showScreenshot={showScreenshot} />
+          <CountsTable title="Where people came from" firstHeader="Source" rows={sourceRows} showScreenshot={showScreenshot} />
+          <details className="coupon-days">
+            <summary>Day-by-day numbers</summary>
+            <CountsTable title="Each day" firstHeader="Day" rows={dayRows} showScreenshot={showScreenshot} />
+          </details>
         </>
       )}
     </div>

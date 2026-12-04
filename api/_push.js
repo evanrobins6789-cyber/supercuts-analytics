@@ -18,7 +18,7 @@
 
 import crypto from 'crypto';
 import http2 from 'http2';
-import { createServiceClient, requireSession } from '../src/serverAuth.js';
+import { createServiceClient, requireSession, withExtraStores } from '../src/serverAuth.js';
 
 export const PUSH_PREFIX = 'push_device_';
 const DEFAULT_BUNDLE_ID = 'com.robinsdashboard.app';
@@ -126,9 +126,9 @@ export async function sendPush(supabase, { title, body, audience }) {
   const rows = await loadDevices(supabase);
   if (!rows.length) return { ok: true, sent: 0, devices: 0, people: 0 };
   const ids = [...new Set(rows.map(r => r.payload?.employeeId).filter(Boolean))];
-  const { data: emps, error } = await supabase.from('employees').select('id, role, store_codes, active').in('id', ids);
+  const { data: emps, error } = await supabase.from('employees').select('id, name, role, store_codes, active').in('id', ids);
   if (error) throw new Error(error.message);
-  const byId = new Map((emps || []).map(e => [String(e.id), e]));
+  const byId = new Map((emps || []).map(e => [String(e.id), withExtraStores(e)]));
   const targets = rows.filter(r => matchesAudience(byId.get(String(r.payload?.employeeId)), audience));
   const tokens = targets.map(r => r.payload.deviceToken);
   if (!tokens.length) return { ok: true, sent: 0, devices: 0, people: 0 };

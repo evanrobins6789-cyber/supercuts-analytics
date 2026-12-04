@@ -45,3 +45,30 @@ LEADER_ROSTER_SECTIONS.forEach(sec => {
 export function getLeaderForStoreCode(code) {
   return code != null ? storeCodeToLeader[String(code)] || null : null;
 }
+
+// Extra store access on top of a login's own stores (the store_codes on their
+// `employees` row, which a roster upload rewrites). Keyed by the leader's name;
+// `alsoSeesStoresOf` lists other leaders above whose stores they also get, so it
+// follows the roster if those stores change. Applied on the server
+// (serverAuth.js withExtraStores) for every request, so it survives re-uploads.
+// User, 2026-12-04: Katie Ingram also sees LouAnne's and Kate's stores;
+// LouAnne also sees Kate's (Bear, Middletown). Nobody loses stores.
+const EXTRA_STORE_ACCESS = [
+  { name: "Katie Ingram", alsoSeesStoresOf: ["LouAnne Costanzo (GF)", "Kate Phillips"] },
+  { name: "LouAnne Costanzo (GF)", alsoSeesStoresOf: ["Kate Phillips"] },
+];
+
+// "LouAnne Costanzo (GF)" / "Louanne  Costanzo" → "louanne costanzo"
+function personKey(name) {
+  return String(name || '').replace(/\(.*?\)/g, ' ').toLowerCase().replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim();
+}
+
+const leaderStoresByKey = {};
+LEADER_ROSTER_SECTIONS.forEach(sec => sec.leaders.forEach(l => { leaderStoresByKey[personKey(l.name)] = l.storeCodes; }));
+
+export function extraStoreCodesFor(name) {
+  const key = personKey(name);
+  const entry = EXTRA_STORE_ACCESS.find(e => personKey(e.name) === key);
+  if (!entry) return [];
+  return entry.alsoSeesStoresOf.flatMap(n => leaderStoresByKey[personKey(n)] || []);
+}

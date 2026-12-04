@@ -12,6 +12,7 @@
 import { createClient } from '@supabase/supabase-js';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
+import { extraStoreCodesFor } from './leaderRoster.js';
 
 const SUPABASE_URL = process.env.REACT_APP_SUPABASE_URL || '';
 const SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
@@ -55,7 +56,7 @@ export async function findEmployeeByPin(supabase, pin) {
     .from('employees').select('*').eq('active', true).not('pin_hash', 'is', null);
   if (error) throw new Error(error.message);
   for (const employee of candidates || []) {
-    if (await verifyPin(pin, employee.pin_hash)) return employee;
+    if (await verifyPin(pin, employee.pin_hash)) return withExtraStores(employee);
   }
   return null;
 }
@@ -73,5 +74,16 @@ export async function requireSession(supabase, token) {
   const { data: employee, error: empError } = await supabase
     .from('employees').select('*').eq('id', session.employee_id).maybeSingle();
   if (empError || !employee || !employee.active) return { employee: null, error: 'Your access has been removed. Contact the owner.' };
-  return { employee, error: null };
+  return { employee: withExtraStores(employee), error: null };
+}
+
+// Adds the stores a leader also gets to see (leaderRoster.js
+// EXTRA_STORE_ACCESS) to their store_codes. Skipped for plain employees.
+// Every scoped read goes through requireSession, so this one spot covers them.
+export function withExtraStores(employee) {
+  if (!employee || employee.role === 'employee') return employee;
+  const extra = extraStoreCodesFor(employee.name);
+  if (!extra.length) return employee;
+  const own = (employee.store_codes || []).map(String);
+  return { ...employee, store_codes: [...new Set([...own, ...extra])] };
 }
