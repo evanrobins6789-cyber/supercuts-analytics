@@ -10394,23 +10394,33 @@ function AIChatWidget({ report, fallbackEmployeesByStore, history, weeklyHistory
 }
 
 // ─── Setup tab ──────────────────────────────────────────────────────────────
-const SETUP_SECTIONS = [
-  { key: 'guide', label: 'Guide' },
-  { key: 'managers', label: 'Managers' },
-  { key: 'milestoneGoals', label: 'Milestone Goals' },
-  { key: 'homepage', label: 'Homepage' },
-  { key: 'history', label: 'Historical Import' },
-  { key: 'upload', label: 'Upload' },
-  { key: 'emailReports', label: 'Email Reports' },
-  { key: 'employeeAccess', label: 'Employee Access' },
-  { key: 'rewards', label: 'Rewards' },
-  { key: 'hsa', label: 'HSA' },
-  { key: 'maintenance', label: 'Maintenance' },
-  { key: 'iphone', label: 'iPhone App' },
-  { key: 'screens', label: 'TV Screens' },
-  { key: 'leases', label: 'Leases' },
-  { key: 'presenter', label: 'Presenter Mode, DL & Manager View' },
+// Grouped so the owner can find things: data in, people, what staff see, tools.
+// Keys are unchanged (other code jumps straight to 'upload' / 'history').
+const SETUP_GROUPS = [
+  { label: 'Data', icon: '📥', sections: [
+    { key: 'upload', label: 'Upload', desc: 'This week’s Stylist Report, employee roster and reviews.' },
+    { key: 'history', label: 'Historical Import', desc: 'Sales-Accrual, Attendance, Reviews, Gift Cards, Tips, Appointments and pay rates, month by month.' },
+    { key: 'emailReports', label: 'Email Reports', desc: 'The Apps Script that sends emailed reports and product orders in on its own.' },
+  ] },
+  { label: 'People', icon: '👥', sections: [
+    { key: 'employeeAccess', label: 'Employee Access', desc: 'Logins, roles, stores and PINs; roster upload; make managers from a list.' },
+    { key: 'managers', label: 'Managers', desc: 'Store manager tags and manager emails (Master Salon List).' },
+    { key: 'milestoneGoals', label: 'Milestone Goals', desc: 'Goal and milestone per store for the DL thermometer.' },
+    { key: 'rewards', label: 'Rewards', desc: 'Tillie’s Nest shop items, orders to fill, and everyone’s points.' },
+    { key: 'hsa', label: 'HSA', desc: 'HSA class list and the sign-up Google Sheet.' },
+  ] },
+  { label: 'Stores & Staff Screens', icon: '🏪', sections: [
+    { key: 'homepage', label: 'Homepage', desc: 'Post News and Events to the Homepage.' },
+    { key: 'screens', label: 'TV Screens', desc: 'Pictures, videos and playlists for the store TVs (Raspberry Pi).' },
+    { key: 'maintenance', label: 'Maintenance', desc: 'Connect maintenance requests to the Google Sheet.' },
+    { key: 'leases', label: 'Leases', desc: 'Clear lease data (needs its own password).' },
+  ] },
+  { label: 'App & Tools', icon: '🛠', sections: [
+    { key: 'iphone', label: 'iPhone App', desc: 'Push notifications to the app, and setup steps.' },
+    { key: 'presenter', label: 'Presenter & View As', desc: 'Presenter Mode, and see the site as a DL or a manager.' },
+  ] },
 ];
+const SETUP_SECTIONS = [{ key: 'guide', label: 'Start here' }, ...SETUP_GROUPS.flatMap(g => g.sections)];
 
 // Owner-only (Setup is already owner-only + password gated). Flips this
 // browser into presenter mode — see presenter.js for what it does/doesn't do.
@@ -11570,26 +11580,30 @@ function SetupTab({ pushToken, configured, section, onSection, managersProps, mi
     );
   }
 
-  const steps = [
-    { n: 1, title: 'Export this week\u2019s stylist report', body: 'Run the report with every store and every employee under it, covering the week you want to see.' },
-    { n: 2, title: 'Upload it', body: 'Go to the Upload section below and drop it into the "Stylist Report" slot. The date range fills in automatically.' },
-    { n: 3, title: 'Optionally upload employee start dates', body: 'A simple Employee Name + Start Date export. Drop it into the "Employee Start Dates" slot to power the Employees tab\u2019s "New Hires (last 60 days)" sort option, which shows anyone hired recently along with their store, DL, and sales — even if they don\u2019t have sales data yet.' },
-    { n: 4, title: 'Explore the tabs', body: 'Overview: tap a metric to see the top/bottom 10 stores. Stores: every location, click one to see its employees. Employees: every stylist company-wide — sort by any metric, or switch to "New Hires (last 60 days)" to see recent hires instead. Retail / Color Sales: grouped by DL, or toggle to a flat list. DL: rolled-up totals per leader, click to expand their stores. Reviews: totals, negative-review categories, and per-store review lists with employee call-outs. Every tab has a search box.' },
-    { n: 5, title: 'Next week', body: 'Just upload a new stylist report the same way \u2014 it replaces this week\u2019s data for everyone viewing the site.' },
-  ];
+  const current = SETUP_SECTIONS.find(s => s.key === section) || SETUP_SECTIONS[0];
   return (
-    <div className="tab-content setup-tab">
+    <div className={`tab-content setup-tab ${section === 'guide' ? 'setup-tab--home' : ''}`}>
       <div className={`setup-status ${configured ? 'setup-status--ok' : 'setup-status--warn'}`}>
         {configured
           ? '✓ Connected to Supabase — your data syncs across devices.'
           : '⚠ Supabase not connected — data is only saved on this device.'}
       </div>
 
-      <div className="view-toggle">
-        {SETUP_SECTIONS.map(s => (
-          <button key={s.key} className={`view-toggle-btn ${section === s.key ? 'active' : ''}`} onClick={() => onSection(s.key)}>{s.label}</button>
+      {section !== 'guide' && <nav className="setup-nav" aria-label="Setup sections">
+        <button className="setup-nav-btn setup-nav-home" onClick={() => onSection('guide')}>🏠 All of Setup</button>
+        {SETUP_GROUPS.map(g => (
+          <div key={g.label} className="setup-nav-group">
+            <span className="setup-nav-label">{g.icon} {g.label}</span>
+            <div className="setup-nav-btns">
+              {g.sections.map(s => (
+                <button key={s.key} className={`setup-nav-btn ${section === s.key ? 'active' : ''}`} onClick={() => onSection(s.key)}>{s.label}</button>
+              ))}
+            </div>
+          </div>
         ))}
-      </div>
+      </nav>}
+
+      {section !== 'guide' && <h2 className="setup-current">{current.label}</h2>}
 
       {section === 'managers' && <ManagersTab {...managersProps} />}
       {section === 'milestoneGoals' && <MilestoneGoalsTab {...milestoneGoalsProps} />}
@@ -11607,14 +11621,20 @@ function SetupTab({ pushToken, configured, section, onSection, managersProps, mi
       {section === 'presenter' && <PresenterSetupTab {...presenterProps} />}
 
       {section === 'guide' && <>
-      <div className="setup-section">
-        {steps.map(s => (
-          <div key={s.n} className="setup-step">
-            <div className="step-num">{s.n}</div>
-            <div><p className="step-title">{s.title}</p><p className="step-body">{s.body}</p></div>
+      <p className="setup-home-intro">Pick what you want to do. Everything in Setup is owner-only.</p>
+      {SETUP_GROUPS.map(g => (
+        <div key={g.label} className="setup-home-group">
+          <p className="setup-home-title">{g.icon} {g.label}</p>
+          <div className="setup-home-grid">
+            {g.sections.map(s => (
+              <button key={s.key} className="setup-home-card" onClick={() => onSection(s.key)}>
+                <span className="setup-home-card-name">{s.label}</span>
+                <span className="setup-home-card-desc">{s.desc}</span>
+              </button>
+            ))}
           </div>
-        ))}
-      </div>
+        </div>
+      ))}
       {!configured && (
         <div className="setup-sql-card">
           <p className="chart-title">One-time Supabase setup</p>
