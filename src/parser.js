@@ -102,7 +102,8 @@ export function rollup(employees) {
   const totalRetail = sum('retail');
   const totalHaircuts = sum('haircuts');
   // "Other Services" — beard trims, waxes, shampoos, and anything else that
-  // isn't Color, isn't Signature Service, and isn't a haircut itself. The
+  // isn't Color and isn't a haircut itself, INCLUDING Signature Service $
+  // (the POS's own definition; checked 2026-12-05). The
   // live Stylist Report already carries this per-employee as "$Emp Other
   // Net" (see col.otherNet / employee.otherServices below); OPC (Other
   // [services] per Customer) mirrors CPC/RPC exactly, using the same

@@ -179,10 +179,17 @@ export function getRangeTotals(history, weeklyHistory, startISO, endISO) {
       }
       return;
     }
-    addTo(r.code, r);
+    // Other Services (and so OPC) include Signature Service $ (user,
+    // 2026-12-05). The POS's "$Emp Other Net" on the weekly Stylist Report
+    // already includes it (checked against Sales-Accrual for Wyomissing Jul
+    // 1-15: Other Net = other + SS to the cent), but Sales-Accrual days store
+    // other WITHOUT SS, so it's added here, at read time, for daily records
+    // only. Weekly-covered days skip this branch, so SS is never counted
+    // twice. signatureS / signatureSCount themselves are unchanged.
+    addTo(r.code, { ...r, otherServices: (r.otherServices || 0) + (r.signatureS || 0) });
     if (r.employees && Object.keys(r.employees).length) {
       if (!employeesByStore[r.code]) employeesByStore[r.code] = {};
-      const asArray = Object.entries(r.employees).map(([name, v]) => ({ name, ...v }));
+      const asArray = Object.entries(r.employees).map(([name, v]) => ({ name, ...v, otherServices: (v.otherServices || 0) + (v.signatureS || 0) }));
       mergeEmployeesInto(employeesByStore[r.code], asArray);
     }
   });

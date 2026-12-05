@@ -9975,6 +9975,7 @@ function buildAIContext(report, fallbackEmployeesByStore, history, weeklyHistory
 
   // `currentStoreRows`/`currentAllEmployees` are reused below by the
   // Employee Start Dates cross-reference, whichever source fed them here.
+  lines.push('METRIC NOTE: Other Services $ and OPC (Other Services per cut) INCLUDE Signature Service $ (the POS definition, used everywhere on the site since 2026-12-05). Signature Service (SS) $ and count are still their own stat too, so SS dollars appear both in SS and inside Other Services; never add them together.');
   let currentStoreRows = [];
   let currentAllEmployees = [];
   if (report && !isReportStale(report)) {
