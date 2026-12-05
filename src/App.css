@@ -2435,3 +2435,10 @@ body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 
 }
 /* Wide tables scroll inside their box instead of widening the page on phones. */
 .ws-form, .ws-section, .ws-field, .ws-table-wrap { min-width: 0; max-width: 100%; }
+
+/* Overview store snapshot: start a Shear Check / worksheet for this store. */
+.snap-visit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-left: 4px solid var(--navy-2); border-radius: 10px; background: var(--card); }
+.snap-visit-label { font-size: 13px; font-weight: 700; color: var(--navy); margin-right: 4px; }
+.snap-visit-btn { padding: 7px 12px; border: 1px solid var(--navy-2); border-radius: 8px; background: #fff; color: var(--navy); font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.snap-visit-btn:hover { background: var(--navy); color: #fff; }
+.sc-embedded { display: flex; flex-direction: column; gap: 14px; min-width: 0; }

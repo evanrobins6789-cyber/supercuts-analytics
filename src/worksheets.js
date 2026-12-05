@@ -4,7 +4,7 @@
 //
 // Category "Salon Visit" holds the two sheets the user gave us:
 //   - Salon_Visit_Report_Printable_Updated (1).pdf  → 'salon-visit-report'
-//   - Salon_Leader_Visit_Worksheet.pdf             → 'salon-leader-worksheet'
+//   - Salon_Leader_Visit_Worksheet.pdf             → 'salon-leader-worksheet' (shown as "Manager Follow Up")
 //
 // Saved worksheets live in the `worksheets` weekly_report row:
 //   { [storeCode]: { [id]: { id, code, template, date, values, by, savedAt, emails } } }
@@ -176,8 +176,9 @@ export const WORKSHEETS = [
   {
     id: 'salon-leader-worksheet',
     category: 'salon-visit',
-    title: 'Salon Leader Visit Worksheet',
-    sub: 'Every Detail Matters... Earn the Return',
+    // Renamed from "Salon Leader Visit Worksheet" (user, 2026-12-05); the id stays.
+    title: 'Manager Follow Up',
+    sub: 'Salon Leader Visit Worksheet · Every Detail Matters... Earn the Return',
     tagline: 'Recognize / Coach / Commit. Leave the salon better than you found it.',
     sections: [
       {
@@ -307,7 +308,7 @@ export function worksheetsContext(worksheets, storeName, dlFor) {
   const list = worksheetList(worksheets);
   if (!list.length) return '';
   const cut = (x, n = 300) => (x && x.length > n ? `${x.slice(0, n)}…` : x || '');
-  const lines = [`WORKSHEETS (the Worksheets tab, category "Salon Visit": the "Salon Visit Report" a DL fills out at a salon visit, and the "Salon Leader Visit Worksheet" with the salon leader's own commitments. Filled out on the site; picking a store fills in salon/DL/manager, the performance numbers and the goals on file. Each can be emailed to Leadership, the store's DL, and/or the store's manager). ${list.length} saved.`];
+  const lines = [`WORKSHEETS (the Worksheets tab, category "Salon Visit": the "Salon Visit Report" a DL fills out at a salon visit, and "Manager Follow Up" (the Salon Leader Visit Worksheet) with the salon manager's own commitments until the next visit. The Shear Check checklist is also reachable from this tab, but its visits are listed under SHEAR CHECK SALON VISITS. Filled out on the site; picking a store fills in salon/DL/manager, the performance numbers and the goals on file. Each can be emailed to Leadership, the store's DL, and/or the store's manager). ${list.length} saved.`];
   const seen = new Set();
   list.forEach(w => {
     const t = getWorksheet(w.template);

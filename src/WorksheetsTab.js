@@ -46,6 +46,14 @@ const draftKey = id => `worksheetDraft:${id}`;
 const loadDraft = id => { try { const d = JSON.parse(window.localStorage.getItem(draftKey(id)) || 'null'); return d && typeof d === 'object' && d.template === id ? { ...emptyForm(id), ...d } : null; } catch { return null; } };
 const saveDraft = f => { try { window.localStorage.setItem(draftKey(f.template), JSON.stringify(f)); } catch { /* storage off */ } };
 const clearDraft = id => { try { window.localStorage.removeItem(draftKey(id)); } catch { /* ignore */ } };
+// For the Overview store snapshot's start buttons (App.js startVisit): the
+// unfinished draft of this sheet, if any, so it can ask before replacing it.
+export function worksheetDraftInfo(templateId) {
+  const d = loadDraft(templateId);
+  if (!d) return null;
+  const hasProgress = Object.values(d.values || {}).some(v => !isEmpty(v)) && !!d.code;
+  return { code: d.code, hasProgress };
+}
 
 // ─── auto-fill ────────────────────────────────────────────────────────────
 // Flat paths: 'field' for whole values, 'field|row|col' for one grid cell.
@@ -153,14 +161,17 @@ function hintFor(f, ctx) {
 }
 
 // ─── tab ──────────────────────────────────────────────────────────────────
+// start: { template, code } from the Overview snapshot (opens that sheet with
+// the store picked). renderShearCheck: the Shear Check tab's own screen, shown
+// here as a third Salon Visit sheet (its visits stay in salon_checks).
 export default function WorksheetsTab(props) {
-  const { worksheets, groups } = props;
-  const [view, setView] = useState('pick'); // 'pick' | 'form' | 'saved'
-  const [templateId, setTemplateId] = useState(null);
+  const { worksheets, groups, start, renderShearCheck } = props;
+  const [view, setView] = useState(start ? (start.template === 'shear-check' ? 'shear' : 'form') : 'pick'); // 'pick' | 'form' | 'shear' | 'saved'
+  const [templateId, setTemplateId] = useState(start && start.template !== 'shear-check' ? start.template : null);
   const [opened, setOpened] = useState(null); // a saved worksheet to edit
   const list = useMemo(() => worksheetList(worksheets), [worksheets]);
 
-  const start = id => { setTemplateId(id); setOpened(null); setView('form'); window.scrollTo(0, 0); };
+  const startSheet = id => { setTemplateId(id); setOpened(null); setView('form'); window.scrollTo(0, 0); };
   const open = ws => { setTemplateId(ws.template); setOpened(ws); setView('form'); window.scrollTo(0, 0); };
 
   return (
@@ -171,16 +182,23 @@ export default function WorksheetsTab(props) {
           <p className="section-hint sc-sub">Fill out a worksheet on the site, then email it. Picking a store fills in what the dashboard knows.</p>
         </div>
         <div className="view-toggle">
-          <button type="button" className={`view-toggle-btn ${view !== 'saved' ? 'active' : ''}`} onClick={() => setView(templateId ? 'form' : 'pick')}>Fill Out</button>
+          <button type="button" className={`view-toggle-btn ${view !== 'saved' ? 'active' : ''}`} onClick={() => setView(view === 'shear' ? 'shear' : templateId ? 'form' : 'pick')}>Fill Out</button>
           <button type="button" className={`view-toggle-btn ${view === 'saved' ? 'active' : ''}`} onClick={() => setView('saved')}>Saved ({list.length})</button>
         </div>
       </div>
 
-      {view === 'pick' && <WorksheetPicker onPick={start} />}
+      {view === 'pick' && <WorksheetPicker onPick={startSheet} withShearCheck={!!renderShearCheck} onShearCheck={() => { setTemplateId(null); setView('shear'); window.scrollTo(0, 0); }} />}
+      {view === 'shear' && renderShearCheck && (
+        <>
+          <button type="button" className="link-btn ws-back" onClick={() => setView('pick')}>‹ All worksheets</button>
+          {renderShearCheck()}
+        </>
+      )}
       {view === 'form' && templateId && (
         <>
           <button type="button" className="link-btn ws-back" onClick={() => { setTemplateId(null); setOpened(null); setView('pick'); }}>‹ All worksheets</button>
           <WorksheetForm key={`${templateId}-${opened?.id || 'new'}`} {...props} template={getWorksheet(templateId)} opened={opened} list={list} groups={groups}
+            startCode={!opened && start?.template === templateId ? start.code : null}
             onDone={() => { setOpened(null); setView('saved'); }} />
         </>
       )}
@@ -189,13 +207,20 @@ export default function WorksheetsTab(props) {
   );
 }
 
-function WorksheetPicker({ onPick }) {
+function WorksheetPicker({ onPick, withShearCheck, onShearCheck }) {
   return (
     <div className="ws-picker">
       {WORKSHEET_CATEGORIES.map(cat => (
         <div key={cat.id} className="sc-card ws-cat">
           <p className="ws-cat-title">{cat.title}</p>
           <div className="ws-cat-grid">
+            {cat.id === 'salon-visit' && withShearCheck && (
+              <button type="button" className="ws-pick" onClick={onShearCheck}>
+                <span className="ws-pick-title">✂️ Shear Check</span>
+                <span className="ws-pick-sub">Salon visit checklist · Yes / No / N/A, scored</span>
+                <span className="ws-pick-go">Fill out ›</span>
+              </button>
+            )}
             {WORKSHEETS.filter(w => w.category === cat.id).map(w => (
               <button key={w.id} type="button" className="ws-pick" onClick={() => onPick(w.id)}>
                 <span className="ws-pick-title">{w.title}</span>
@@ -210,13 +235,17 @@ function WorksheetPicker({ onPick }) {
   );
 }
 
-function WorksheetForm({ template, opened, list, groups, history, weeklyHistory, goals, managers, reviews, goalForRange, onSave, onEmail, notify, userName, onDone }) {
+function WorksheetForm({ template, opened, startCode, list, groups, history, weeklyHistory, goals, managers, reviews, goalForRange, onSave, onEmail, notify, userName, onDone }) {
   const [form, setForm] = useState(() => {
     if (opened) {
       const f = { ...emptyForm(template.id), code: opened.code, date: opened.date, values: opened.values || {}, savedId: opened.id, emails: opened.emails || null, noAuto: true, sent: Object.fromEntries(Object.entries(opened.emails || {}).map(([k, e]) => [k, e.to])) };
       return { ...f, savedKey: formKey(f) };
     }
-    return loadDraft(template.id) || emptyForm(template.id);
+    const draft = loadDraft(template.id);
+    // Started from a store's snapshot: keep the draft only if it's that store
+    // (App.js already asked before replacing one for another store).
+    if (startCode) return draft && draft.code === startCode ? draft : { ...emptyForm(template.id), code: startCode };
+    return draft || emptyForm(template.id);
   });
   const [busy, setBusy] = useState(null);
   useEffect(() => { if (!opened) saveDraft(form); }, [form, opened]);

@@ -36,8 +36,8 @@ import { buildMyNumbers, pickOwnRecords, normalizePersonName, buildPeerStats, be
 import { buildPayBreakdown, buildCoaching } from './payCoach';
 import { buildReputation, reputationContext } from './reputation';
 import { TabMenu } from './TabMenu';
-import WorksheetsTab from './WorksheetsTab';
-import { worksheetsContext } from './worksheets';
+import WorksheetsTab, { worksheetDraftInfo } from './WorksheetsTab';
+import { worksheetsContext, getWorksheet } from './worksheets';
 import { FocusStoresTab, focusStoresContext } from './focusStores';
 import { SchedulingTab, parseShiftFile, mergeShiftMonth, analyzeSchedules, schedulingContext, lastWorkedDate, planSchedules, bookedContext } from './scheduling';
 import { parseAppointmentsFile, classifyAppointments, mergeApptMonth, apptMonths, analyzeAppointments, appointmentsContext, lostForSchedules } from './appointments';
@@ -1639,7 +1639,7 @@ const SITE_TIPS = [
   { icon: '🗓️', title: 'Goals by the month', body: 'Every tab compares sales with the full monthly goal, so a week into the month "vs Goal" shows progress toward the whole month.', roles: LEADERS },
   { icon: '✂️', title: 'Shear Check', body: 'Use Shear Check during a salon visit: pick the store, answer each item Yes / No / N/A, add notes, and email it to that store’s DL. Scores are tracked over time.', roles: ['owner', 'district_leader'] },
   { icon: '📷', title: 'Shear Check photos', body: 'Tap Add photos on any Shear Check section to attach pictures from your phone or computer. They go out with the email to the DL and stay with the visit in Past Visits.', roles: ['owner', 'district_leader'] },
-  { icon: '📝', title: 'Worksheets', body: 'The Worksheets tab has the Salon Visit Report and the Salon Leader Visit Worksheet to fill out on the site. Pick the store and it fills in the DL, salon leader, numbers and goals; then email it to Leadership, the DL or the manager.', roles: ['owner', 'district_leader'] },
+  { icon: '📝', title: 'Worksheets', body: 'The Worksheets tab has the Shear Check, the Salon Visit Report and Manager Follow Up to fill out on the site. You can also start any of them from a store’s snapshot on the Overview tab. Pick the store and it fills in the DL, salon leader, numbers and goals; then email it to Leadership, the DL or the manager.', roles: ['owner', 'district_leader'] },
   { icon: '✂️', title: 'Change the Shear Check', body: 'Use Add question or Delete question in any Shear Check section to change the checklist for every future visit. Saved reports keep the questions and score they were filled out with.', roles: ['owner'] },
   { icon: '⭐', title: 'Focus Stylist', body: 'Tap FOCUS next to a stylist on the Overview tab to pick them for the month, then track their TSTH and cuts-per-hour goals on the Focus Stylist tab. They get a FOCUS STYLIST tag next to their name.', roles: ['owner', 'district_leader'] },
   { icon: '🎁', title: 'Gift Cards', body: 'The Gift Cards tab shows gift card sales and progress toward the gift card goal for your stores. Tap a store to see who sold them.', roles: ['owner', 'district_leader'] },
@@ -4049,7 +4049,7 @@ function snapChange(cur, ly, fmt) {
 const SNAP_STATUS_LABEL = { bonus: 'Bonusing', close: 'Close', under: 'Under' };
 const snapQuote = (text, max = 400) => { const t = String(text || '').trim(); return t ? (t.length > max ? `${t.slice(0, max)}…` : t) : '(no written review)'; };
 
-function StoreSnapshot({ s, start, end, ly, history, weeklyHistory, goals, giftCardHistory, reviews, focusStylists, salonChecks, managers, show, onGoTab }) {
+function StoreSnapshot({ onStartVisit = null, s, start, end, ly, history, weeklyHistory, goals, giftCardHistory, reviews, focusStylists, salonChecks, managers, show, onGoTab }) {
   const code = s.code;
   const go = tab => (show.tabs.includes(tab) ? tab : null);
   const pace = goalPace(start, end);
@@ -4156,6 +4156,14 @@ function StoreSnapshot({ s, start, end, ly, history, weeklyHistory, goals, giftC
   return (
     <div className="snap">
       <p className="snap-intro"><b>{s.name}</b> at a glance, {fmtDateLong(start)} – {fmtDateLong(end)}{manager ? <> · Manager: <b>{manager}</b></> : null}. Each section links to its own tab for the full detail.</p>
+      {onStartVisit && (
+        <div className="snap-visit">
+          <span className="snap-visit-label">Start a visit for {s.name}:</span>
+          <button type="button" className="snap-visit-btn" onClick={() => onStartVisit('shear-check', code)}>✂️ Shear Check</button>
+          <button type="button" className="snap-visit-btn" onClick={() => onStartVisit('salon-visit-report', code)}>📝 Salon Visit Report</button>
+          <button type="button" className="snap-visit-btn" onClick={() => onStartVisit('salon-leader-worksheet', code)}>📝 Manager Follow Up</button>
+        </div>
+      )}
 
       <SnapCard title="🎯 Goals & progress" sub={pace != null && pace < 1 ? `The tick on each bar is where the store should be by now: ${Math.round(pace * 100)}% of the month.` : 'Full monthly goals for the dates shown.'} tab={go('Goals')} onGoTab={onGoTab}>
         {goalRows.length ? <div className="snap-goal-list">{goalRows.map(r => <SnapGoalBar key={r.label} {...r} />)}</div> : <p className="empty-note">No goals set for this store for these dates.</p>}
@@ -4318,7 +4326,7 @@ function StoreSnapshot({ s, start, end, ly, history, weeklyHistory, goals, giftC
   );
 }
 
-function OverviewTab({ report, history, weeklyHistory, dateRange, onDateRangeChange, selected, onSelect, query, onQuery, managers, isOwner, goals, giftCardHistory, rankToken, focusStylists = {}, onSaveFocus = null, reviews = null, salonChecks = {}, goalGiftCards = null, snapshotShow = null, onGoTab = null }) {
+function OverviewTab({ onStartVisit = null, report, history, weeklyHistory, dateRange, onDateRangeChange, selected, onSelect, query, onQuery, managers, isOwner, goals, giftCardHistory, rankToken, focusStylists = {}, onSaveFocus = null, reviews = null, salonChecks = {}, goalGiftCards = null, snapshotShow = null, onGoTab = null }) {
   const [sortBy, setSortBy] = useState('tsth');
   // Top charts: stores (default) or employees.
   const [boardMode, setBoardMode] = useState('stores');
@@ -4580,7 +4588,7 @@ function OverviewTab({ report, history, weeklyHistory, dateRange, onDateRangeCha
                   s={s} start={cpdStart} end={cpdEnd} ly={lyTotals?.[s.code]}
                   history={history} weeklyHistory={weeklyHistory} goals={goals} giftCardHistory={goalGiftCards}
                   reviews={reviews} focusStylists={focusStylists} salonChecks={salonChecks} managers={managers}
-                  show={snapshotShow} onGoTab={onGoTab}
+                  show={snapshotShow} onGoTab={onGoTab} onStartVisit={onStartVisit}
                 />
               )}
             </div>
@@ -6890,12 +6898,14 @@ function ScPhotoStrip({ paths, urls, onRemove }) {
   );
 }
 
-function ShearCheckTab({ stores, salonChecks, questions, managers, onSave, onEmail, onDelete, onChangeQuestion, canEditQuestions, canPhotos, token, notify, isOwner, userName }) {
+// startCode: a store picked from the Overview snapshot's "Shear Check" button.
+// embedded: shown inside the Worksheets tab rather than as its own tab.
+function ShearCheckTab({ stores, salonChecks, questions, managers, onSave, onEmail, onDelete, onChangeQuestion, canEditQuestions, canPhotos, token, notify, isOwner, userName, startCode = null, embedded = false }) {
   const [view, setView] = useState('new'); // 'new' | 'scores' | 'visits'
   const visits = useMemo(() => salonCheckList(salonChecks), [salonChecks]);
   const sections = useMemo(() => activeChecklist(questions), [questions]);
   return (
-    <div className="tab-content">
+    <div className={embedded ? 'sc-embedded' : 'tab-content'}>
       <div className="sc-head">
         <div>
           <p className="lease-card-title sc-title">✂️ Shear Check</p>
@@ -6907,15 +6917,21 @@ function ShearCheckTab({ stores, salonChecks, questions, managers, onSave, onEma
           <button type="button" className={`view-toggle-btn ${view === 'visits' ? 'active' : ''}`} onClick={() => setView('visits')}>Past Visits ({visits.length})</button>
         </div>
       </div>
-      {view === 'new' && <ShearCheckForm stores={stores} visits={visits} sections={sections} managers={managers} onSave={onSave} onEmail={onEmail} onChangeQuestion={onChangeQuestion} canEditQuestions={canEditQuestions} canPhotos={canPhotos} token={token} notify={notify} userName={userName} onSaved={() => setView('visits')} />}
+      {view === 'new' && <ShearCheckForm startCode={startCode} stores={stores} visits={visits} sections={sections} managers={managers} onSave={onSave} onEmail={onEmail} onChangeQuestion={onChangeQuestion} canEditQuestions={canEditQuestions} canPhotos={canPhotos} token={token} notify={notify} userName={userName} onSaved={() => setView('visits')} />}
       {view === 'scores' && <ShearCheckScores stores={stores} visits={visits} />}
       {view === 'visits' && <ShearCheckVisits stores={stores} visits={visits} onEmail={onEmail} onDelete={onDelete} isOwner={isOwner} canPhotos={canPhotos} token={token} />}
     </div>
   );
 }
 
-function ShearCheckForm({ stores, visits, sections, managers, onSave, onEmail, onChangeQuestion, canEditQuestions, canPhotos, token, notify, userName, onSaved }) {
-  const [form, setForm] = useState(() => scLoadDraft() || scEmptyForm());
+function ShearCheckForm({ startCode, stores, visits, sections, managers, onSave, onEmail, onChangeQuestion, canEditQuestions, canPhotos, token, notify, userName, onSaved }) {
+  const [form, setForm] = useState(() => {
+    const draft = scLoadDraft();
+    // From the Overview snapshot: keep the draft only if it's for that store
+    // (startVisit in App already asked before clearing one for another store).
+    if (startCode) return draft && draft.code === startCode ? draft : { ...scEmptyForm(), code: startCode, manager: managers?.[startCode] || '' };
+    return draft || scEmptyForm();
+  });
   const [busy, setBusy] = useState(null); // 'save' | 'exec' | 'dl' | 'manager' | null
   const [openNotes, setOpenNotes] = useState({}); // phone only: note boxes opened with ✎
   const [addingTo, setAddingTo] = useState(null); // section id with the Add question box open
@@ -12036,6 +12052,9 @@ export default function App() {
   const [salonChecks, setSalonChecks] = useState({});
   const [salonQuestions, setSalonQuestions] = useState({}); // leadership's added/deleted Shear Check questions
   const [worksheets, setWorksheets] = useState({}); // Worksheets tab: { [code]: { [id]: worksheet } } (src/worksheets.js)
+  // A visit started from a store's Overview snapshot: { tab, template, code }.
+  // Only read when its tab mounts; cleared once you leave that tab.
+  const [visitStart, setVisitStart] = useState(null);
   const [leases, setLeases] = useState({}); // owner-only: { [storeCode]: LeaseRecord }, see LeasesTab
   const [focusStores, setFocusStores] = useState({}); // owner-only: leadership's 90-day plan, see src/focusStores.js
   const [reviews, setReviews] = useState(null);
@@ -12741,6 +12760,29 @@ export default function App() {
       showToast(`Email not sent: ${r.error}`, 'error');
     }
     return r;
+  }, [currentUser]);
+  useEffect(() => { if (visitStart && tab !== visitStart.tab) setVisitStart(null); }, [tab, visitStart]);
+  // Overview store snapshot → "Shear Check" / a worksheet for that store. If an
+  // unfinished one for a different store is in this browser, ask first.
+  const startVisit = useCallback((kind, code) => {
+    const name = STORE_CODE_TO_NAME[code] || code;
+    if (kind === 'shear-check') {
+      const draft = scLoadDraft();
+      const progress = draft && draft.code && draft.code !== code && (Object.values(draft.answers || {}).some(Boolean) || salonCheckPhotoPaths(draft).length > 0 || !!draft.followUp);
+      if (progress && !window.confirm(`You have an unfinished Shear Check for ${STORE_CODE_TO_NAME[draft.code] || draft.code}.\n\nOK = clear it and start one for ${name}.\nCancel = go back to the unfinished one.`)) {
+        setVisitStart(null);
+      } else {
+        if (progress) { salonCheckPhotoPaths(draft).forEach(p => salonCheckPhotoDelete(currentUser.token, draft.code, p)); scClearDraft(); }
+        setVisitStart({ tab: 'Shear Check', template: kind, code });
+      }
+      setTab('Shear Check');
+    } else {
+      const info = worksheetDraftInfo(kind);
+      const keepOld = info?.hasProgress && info.code !== code && !window.confirm(`You have an unfinished ${getWorksheet(kind)?.title} for ${STORE_CODE_TO_NAME[info.code] || info.code}.\n\nOK = clear it and start one for ${name}.\nCancel = go back to the unfinished one.`);
+      setVisitStart({ tab: 'Worksheets', template: kind, code: keepOld ? null : code });
+      setTab('Worksheets');
+    }
+    window.scrollTo(0, 0);
   }, [currentUser]);
   const handleDeleteWorksheet = useCallback(async (code, id) => {
     const r = await saveScoped(currentUser.token, 'worksheets', { [code]: { [id]: null } });
@@ -14143,7 +14185,8 @@ export default function App() {
               coaching: canFocus,
               budgets: visibleTabs.includes('Budgets'),
             }}
-            onGoTab={t => { setTab(t); window.scrollTo(0, 0); }} />
+            onGoTab={t => { setTab(t); window.scrollTo(0, 0); }}
+            onStartVisit={canSalonCheck ? startVisit : null} />
         )}
         {tab === 'Focus Stylist' && canSeeFocus && (
           <FocusStylistTab focusStylists={d.focusStylists} history={d.history} weeklyHistory={d.weeklyHistory} onSaveFocus={handleSaveFocus} isOwner={u.role === 'owner'} readOnly={!canFocus} />
@@ -14152,7 +14195,7 @@ export default function App() {
           <ShearCheckManagerView salonChecks={d.salonChecks} />
         )}
         {tab === 'Shear Check' && canSalonCheck && (
-          <ShearCheckTab
+          <ShearCheckTab startCode={visitStart?.tab === 'Shear Check' ? visitStart.code : null}
             stores={(d.report ? d.report.stores.map(s => ({ name: s.name, code: s.code })) : Object.keys(d.fallbackEmployeesByStore || {}).map(code => ({ code, name: STORE_CODE_TO_NAME[code] || `Store ${code}` }))).sort((a, b) => a.name.localeCompare(b.name))}
             salonChecks={d.salonChecks} questions={salonQuestions} managers={d.managers}
             onSave={handleSaveSalonCheck} onEmail={handleEmailSalonCheck} onDelete={handleDeleteSalonCheck}
@@ -14166,7 +14209,17 @@ export default function App() {
             worksheets={d.worksheets || {}} history={d.history} weeklyHistory={d.weeklyHistory} goals={d.goals} managers={d.managers}
             reviews={d.reviews?.reviews || null} goalForRange={goalForRange}
             onSave={handleSaveWorksheet} onEmail={handleEmailWorksheet} onDelete={handleDeleteWorksheet}
-            notify={showToast} isOwner={u.role === 'owner'} userName={u.name} />
+            notify={showToast} isOwner={u.role === 'owner'} userName={u.name}
+            start={visitStart?.tab === 'Worksheets' ? visitStart : null}
+            renderShearCheck={() => (
+              <ShearCheckTab embedded
+                stores={(d.report ? d.report.stores.map(s => ({ name: s.name, code: s.code })) : Object.keys(d.fallbackEmployeesByStore || {}).map(code => ({ code, name: STORE_CODE_TO_NAME[code] || `Store ${code}` }))).sort((a, b) => a.name.localeCompare(b.name))}
+                salonChecks={d.salonChecks} questions={salonQuestions} managers={d.managers}
+                onSave={handleSaveSalonCheck} onEmail={handleEmailSalonCheck} onDelete={handleDeleteSalonCheck}
+                onChangeQuestion={handleChangeSalonQuestion} canEditQuestions={u.role === 'owner' && !presenting}
+                canPhotos={!presenting} token={currentUser.token} notify={showToast}
+                isOwner={u.role === 'owner'} userName={u.name} />
+            )} />
         )}
         {!needsReport && tab === 'Employees' && (report || hasHistoricalData) && (
           <EmployeesTab report={d.report} history={d.history} weeklyHistory={d.weeklyHistory} dateRange={dateRange} onDateRangeChange={setDateRange} query={queries.Employees} onQuery={v => setQuery('Employees', v)} managers={d.managers} employeeRoster={d.employeeRoster} fallbackEmployeesByStore={d.fallbackEmployeesByStore} />
