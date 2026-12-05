@@ -13,6 +13,7 @@ import { createServiceClient, requireSession } from '../src/serverAuth.js';
 import { filterPayload, isOwnerOnlyGoalField, FOCUS_ROLES, SALON_CHECK_ROLES } from '../src/scopeFilter.js';
 import { handleFinalizeGoals } from './_finalize-goals.js';
 import { handleSalonCheckEmail, handleSalonCheckPhoto, handleSalonCheckQuestion, cleanSalonCheckPatch, removeDeletedVisitPhotos } from './_salon-check.js';
+import { handleWorksheetEmail, cleanWorksheetPatch } from './_worksheets.js';
 import { handleMyNumbers } from './_my-numbers.js';
 import { handleTeamNumbers } from './_team-numbers.js';
 import { handlePayRates } from './_pay-rates.js';
@@ -23,7 +24,7 @@ import { handleKv } from './_kv.js';
 import { handlePush } from './_push.js';
 import { handleScreens } from './_screens.js';
 
-const SENSITIVE_KEYS = new Set(['stylist_report', 'reviews', 'store_goals', 'store_managers', 'milestone_goals', 'daily_history', 'weekly_history', 'store_leases', 'focus_stylists', 'salon_checks', 'salon_check_questions', 'employee_name_aliases', 'focus_stores']);
+const SENSITIVE_KEYS = new Set(['stylist_report', 'reviews', 'store_goals', 'store_managers', 'milestone_goals', 'daily_history', 'weekly_history', 'store_leases', 'focus_stylists', 'salon_checks', 'salon_check_questions', 'employee_name_aliases', 'focus_stores', 'worksheets']);
 const SENSITIVE_PREFIXES = ['daily_history_', 'weekly_history_', 'gift_card_history_', 'tips_history_', 'shift_history_', 'appt_history_'];
 
 // Goal fields any role may read but only the owner may write.
@@ -33,7 +34,7 @@ const OWNER_ONLY_GOAL_WRITE_PREFIXES = ['salesGoal:'];
 // object and support scoped PATCH writes below — a merge-in for just the
 // codes in the patch, never a full-object overwrite. store_goals/
 // store_managers/milestone_goals/store_leases all share this shape.
-const PATCHABLE_KEYS = new Set(['store_goals', 'store_managers', 'milestone_goals', 'store_leases', 'focus_stylists', 'salon_checks', 'employee_name_aliases', 'focus_stores']);
+const PATCHABLE_KEYS = new Set(['store_goals', 'store_managers', 'milestone_goals', 'store_leases', 'focus_stylists', 'salon_checks', 'employee_name_aliases', 'focus_stores', 'worksheets']);
 
 function isAllowedKey(key) {
   return SENSITIVE_KEYS.has(key) || SENSITIVE_PREFIXES.some(p => key.startsWith(p));
@@ -84,6 +85,11 @@ export default async function handler(req, res) {
   // Shear Check "email the DL" rides here too (api/_salon-check.js).
   if (req.body?.action === 'salon-check-email') {
     await handleSalonCheckEmail(req, res);
+    return;
+  }
+  // Worksheets tab "Email Leadership / DL / Manager" (api/_worksheets.js).
+  if (req.body?.action === 'worksheet-email') {
+    await handleWorksheetEmail(req, res);
     return;
   }
   // Shear Check add/delete a question (owner only, same file).
@@ -175,6 +181,19 @@ export default async function handler(req, res) {
         }
         Object.keys(patch).forEach(code => { patch[code] = checked.patch[code]; });
       }
+      // Worksheets tab (api/_worksheets.js): same roles as Shear Check.
+      if (key === 'worksheets') {
+        if (!SALON_CHECK_ROLES.has(employee.role)) {
+          res.status(403).json({ error: 'Only District Leaders and leadership can save worksheets.' });
+          return;
+        }
+        const checked = cleanWorksheetPatch(patch, employee);
+        if (checked.error) {
+          res.status(checked.status || 400).json({ error: checked.error });
+          return;
+        }
+        Object.keys(patch).forEach(code => { patch[code] = checked.patch[code]; });
+      }
       if (employee.role !== 'owner') {
         // Leases have no per-store carve-out like store_goals does — a
         // non-owner can't patch even their own store's lease entry.
@@ -230,7 +249,7 @@ export default async function handler(req, res) {
         }
         // A focus stylist is removed by patching their entry to null —
         // drop it (and the store, once empty) rather than storing nulls.
-        if ((key === 'focus_stylists' || key === 'salon_checks' || key === 'focus_stores') && merged[code]) {
+        if ((key === 'focus_stylists' || key === 'salon_checks' || key === 'focus_stores' || key === 'worksheets') && merged[code]) {
           Object.keys(merged[code]).forEach(k => { if (merged[code][k] == null) delete merged[code][k]; });
           if (!Object.keys(merged[code]).length) delete merged[code];
         }

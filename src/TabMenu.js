@@ -10,7 +10,7 @@ export const TAB_GROUPS = [
   { title: 'Home', tabs: ['Homepage', 'My Numbers', 'News', 'HSA'] },
   { title: 'Performance', tabs: ['Overview', 'DL', 'Team TSTH', 'Scheduling', 'Employees', 'Weekly', 'Reviews'] },
   { title: 'Sales', tabs: ['Retail', 'Color Sales', 'Signature Service', 'Gift Cards', 'Coupons'] },
-  { title: 'Coaching', tabs: ['Focus Stores', 'Focus Stylist', 'Shear Check', 'Goals', "Tillie's Nest"] },
+  { title: 'Coaching', tabs: ['Focus Stores', 'Focus Stylist', 'Shear Check', 'Worksheets', 'Goals', "Tillie's Nest"] },
   { title: 'Admin', tabs: ['Budgets', 'Leases', 'Loss Prevention', 'Setup'] },
 ];
 

@@ -13,7 +13,7 @@ import {
   loadScoped, loadScopedByPrefix, saveScoped, rosterList, rosterUpload, rosterResetPin, rosterSetPin, rosterUpdate, rosterLoginCounts,
   pointsBalance, pointsAllBalances, pointsTransactions, pointsDeleteTransaction, finalizeGoals,
   pointsRedeem, pointsListRewards, pointsSaveReward, pointsDeleteReward, pointsMarkFulfilled,
-  leaseUploadUrl, leaseViewUrl, leaseDeleteFile, scanLeaseDates, storeRank, lpLoad, lpSave, emailSalonCheck, changeSalonCheckQuestion, salonCheckPhotoUploadUrl, salonCheckPhotoUrls, salonCheckPhotoDelete, myNumbers, teamNumbers, payRatesLoad, payRatesUpload, couponStats,
+  leaseUploadUrl, leaseViewUrl, leaseDeleteFile, scanLeaseDates, storeRank, lpLoad, lpSave, emailSalonCheck, emailWorksheet, changeSalonCheckQuestion, salonCheckPhotoUploadUrl, salonCheckPhotoUrls, salonCheckPhotoDelete, myNumbers, teamNumbers, payRatesLoad, payRatesUpload, couponStats,
 } from './auth';
 import { SALON_CHECK_MAX_PHOTOS, activeChecklist, checklistItems, visitChecklist, scoreSalonCheck, salonCheckList, salonCheckPhotoPaths } from './salonCheck';
 import { LP_RULES, parseLpSalesFile, parseLpAttendanceFile, parseLpRegisterFile, mergeLpDays, lpMonthPayload, analyzeLp, lpDefaultRange } from './lossPrevention';
@@ -36,6 +36,8 @@ import { buildMyNumbers, pickOwnRecords, normalizePersonName, buildPeerStats, be
 import { buildPayBreakdown, buildCoaching } from './payCoach';
 import { buildReputation, reputationContext } from './reputation';
 import { TabMenu } from './TabMenu';
+import WorksheetsTab from './WorksheetsTab';
+import { worksheetsContext } from './worksheets';
 import { FocusStoresTab, focusStoresContext } from './focusStores';
 import { SchedulingTab, parseShiftFile, mergeShiftMonth, analyzeSchedules, schedulingContext, lastWorkedDate, planSchedules, bookedContext } from './scheduling';
 import { parseAppointmentsFile, classifyAppointments, mergeApptMonth, apptMonths, analyzeAppointments, appointmentsContext, lostForSchedules } from './appointments';
@@ -1637,6 +1639,7 @@ const SITE_TIPS = [
   { icon: '🗓️', title: 'Goals by the month', body: 'Every tab compares sales with the full monthly goal, so a week into the month "vs Goal" shows progress toward the whole month.', roles: LEADERS },
   { icon: '✂️', title: 'Shear Check', body: 'Use Shear Check during a salon visit: pick the store, answer each item Yes / No / N/A, add notes, and email it to that store’s DL. Scores are tracked over time.', roles: ['owner', 'district_leader'] },
   { icon: '📷', title: 'Shear Check photos', body: 'Tap Add photos on any Shear Check section to attach pictures from your phone or computer. They go out with the email to the DL and stay with the visit in Past Visits.', roles: ['owner', 'district_leader'] },
+  { icon: '📝', title: 'Worksheets', body: 'The Worksheets tab has the Salon Visit Report and the Salon Leader Visit Worksheet to fill out on the site. Pick the store and it fills in the DL, salon leader, numbers and goals; then email it to Leadership, the DL or the manager.', roles: ['owner', 'district_leader'] },
   { icon: '✂️', title: 'Change the Shear Check', body: 'Use Add question or Delete question in any Shear Check section to change the checklist for every future visit. Saved reports keep the questions and score they were filled out with.', roles: ['owner'] },
   { icon: '⭐', title: 'Focus Stylist', body: 'Tap FOCUS next to a stylist on the Overview tab to pick them for the month, then track their TSTH and cuts-per-hour goals on the Focus Stylist tab. They get a FOCUS STYLIST tag next to their name.', roles: ['owner', 'district_leader'] },
   { icon: '🎁', title: 'Gift Cards', body: 'The Gift Cards tab shows gift card sales and progress toward the gift card goal for your stores. Tap a store to see who sold them.', roles: ['owner', 'district_leader'] },
@@ -9774,7 +9777,7 @@ function topEmployeeLine(employees, n = 5) {
     .map(e => `${e.name} $${Math.round(e[key] || 0)}`).join(', ');
   return `Sales: ${topBy('sales')} | Retail: ${topBy('retail')} | Color: ${topBy('colorSales')}`;
 }
-function buildAIContext(report, fallbackEmployeesByStore, history, weeklyHistory, goals, reviews, employeeRoster, reviewNotes, goldCombs, managers, milestoneGoals, news, events, points, hsaSignups, leases, newsReads, giftCardHistory, lpData, focusStylists, salonChecks, payTracker = null, myNumbersSummary = null, salonQuestions = null) {
+function buildAIContext(report, fallbackEmployeesByStore, history, weeklyHistory, goals, reviews, employeeRoster, reviewNotes, goldCombs, managers, milestoneGoals, news, events, points, hsaSignups, leases, newsReads, giftCardHistory, lpData, focusStylists, salonChecks, payTracker = null, myNumbersSummary = null, salonQuestions = null, worksheets = null) {
   const employeesForCodeCtx = code => {
     if (report && !isReportStale(report)) return report.stores.find(st => st.code === code)?.employees || null;
     return fallbackEmployeesByStore?.[code] || null;
@@ -9950,6 +9953,10 @@ function buildAIContext(report, fallbackEmployeesByStore, history, weeklyHistory
     });
     lines.push('');
   }
+
+  // Worksheets tab (owner + DLs; a DL's copy is already scoped by the server).
+  const wsText = worksheetsContext(worksheets, code => STORE_CODE_TO_NAME[code] || `Store ${code}`, code => getLeaderForStoreCode(code)?.leaderName);
+  if (wsText) lines.push(wsText);
 
   // Leases — owner-only, so `leases` only arrives non-null when the caller
   // is the owner (see AIChatWidget's call site); a non-owner's context
@@ -10412,7 +10419,7 @@ async function buildRankContext(rankToken) {
   return lines.join('\n');
 }
 
-function AIChatWidget({ report, fallbackEmployeesByStore, history, weeklyHistory, goals, reviews, employeeRoster, reviewNotes, goldCombs, managers, milestoneGoals, news, events, points, hsaSignups, leases, newsReads, giftCardHistory, lpData, focusStylists, salonChecks, salonQuestions, rankToken, payTracker = null, myNumbersSummary = null, extraContext = null }) {
+function AIChatWidget({ report, fallbackEmployeesByStore, history, weeklyHistory, goals, reviews, employeeRoster, reviewNotes, goldCombs, managers, milestoneGoals, news, events, points, hsaSignups, leases, newsReads, giftCardHistory, lpData, focusStylists, salonChecks, salonQuestions, worksheets = null, rankToken, payTracker = null, myNumbersSummary = null, extraContext = null }) {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
@@ -10425,7 +10432,7 @@ function AIChatWidget({ report, fallbackEmployeesByStore, history, weeklyHistory
     setInput('');
     setLoading(true);
     try {
-      const context = buildAIContext(report, fallbackEmployeesByStore, history, weeklyHistory, goals, reviews, employeeRoster, reviewNotes, goldCombs, managers, milestoneGoals, news, events, points, hsaSignups, leases, newsReads, giftCardHistory, lpData, focusStylists, salonChecks, payTracker, myNumbersSummary, salonQuestions)
+      const context = buildAIContext(report, fallbackEmployeesByStore, history, weeklyHistory, goals, reviews, employeeRoster, reviewNotes, goldCombs, managers, milestoneGoals, news, events, points, hsaSignups, leases, newsReads, giftCardHistory, lpData, focusStylists, salonChecks, payTracker, myNumbersSummary, salonQuestions, worksheets)
         + (extraContext ? extraContext() : '')
         + await buildRankContext(rankToken);
       const res = await fetch('/api/chat', {
@@ -12002,7 +12009,7 @@ function RewardsSetupTab({ token, showToast }) {
 }
 
 // ─── App ────────────────────────────────────────────────────────────────────
-const TABS = ['Homepage', 'My Numbers', 'News', 'HSA', 'Overview', 'Focus Stores', 'Focus Stylist', 'Shear Check', 'DL', 'Team TSTH', 'Scheduling', 'Retail', 'Color Sales', 'Signature Service', 'Gift Cards', 'Coupons', 'Budgets', 'Reviews', 'Employees', 'Weekly', "Tillie's Nest", 'Goals', 'Leases', 'Loss Prevention', 'Setup'];
+const TABS = ['Homepage', 'My Numbers', 'News', 'HSA', 'Overview', 'Focus Stores', 'Focus Stylist', 'Shear Check', 'Worksheets', 'DL', 'Team TSTH', 'Scheduling', 'Retail', 'Color Sales', 'Signature Service', 'Gift Cards', 'Coupons', 'Budgets', 'Reviews', 'Employees', 'Weekly', "Tillie's Nest", 'Goals', 'Leases', 'Loss Prevention', 'Setup'];
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState(() => getSession());
@@ -12027,6 +12034,7 @@ export default function App() {
   const [focusStylists, setFocusStylists] = useState({});
   const [salonChecks, setSalonChecks] = useState({});
   const [salonQuestions, setSalonQuestions] = useState({}); // leadership's added/deleted Shear Check questions
+  const [worksheets, setWorksheets] = useState({}); // Worksheets tab: { [code]: { [id]: worksheet } } (src/worksheets.js)
   const [leases, setLeases] = useState({}); // owner-only: { [storeCode]: LeaseRecord }, see LeasesTab
   const [focusStores, setFocusStores] = useState({}); // owner-only: leadership's 90-day plan, see src/focusStores.js
   const [reviews, setReviews] = useState(null);
@@ -12186,8 +12194,10 @@ export default function App() {
       loadScoped('salon_checks', token),
       loadScoped('salon_check_questions', token),
       loadScoped('focus_stores', token),
-    ]).then(([reportRes, rosterRes, goalsRes, managersRes, milestoneGoalsRes, reviewNotesRes, goldCombsRes, newsRes, eventsRes, newsGroupsRes, newsReadsRes, hsaSignupsRes, leasesRes, weeklyChunksRes, legacyWeeklyRes, focusStylistsRes, salonChecksRes, salonQuestionsRes, focusStoresRes]) => {
+      loadScoped('worksheets', token),
+    ]).then(([reportRes, rosterRes, goalsRes, managersRes, milestoneGoalsRes, reviewNotesRes, goldCombsRes, newsRes, eventsRes, newsGroupsRes, newsReadsRes, hsaSignupsRes, leasesRes, weeklyChunksRes, legacyWeeklyRes, focusStylistsRes, salonChecksRes, salonQuestionsRes, focusStoresRes, worksheetsRes]) => {
       if (cancelled) return;
+      if (worksheetsRes?.data) setWorksheets(worksheetsRes.data);
       if (focusStoresRes.data) setFocusStores(focusStoresRes.data);
       if (focusStylistsRes.data) setFocusStylists(focusStylistsRes.data);
       if (salonChecksRes.data) setSalonChecks(salonChecksRes.data);
@@ -12703,6 +12713,37 @@ export default function App() {
   const handleDeleteSalonCheck = useCallback(async (code, id) => {
     const r = await saveScoped(currentUser.token, 'salon_checks', { [code]: { [id]: null } });
     if (r.ok) { setSalonChecks(r.data || {}); showToast('Salon check deleted.'); } else showToast(`Could not delete: ${r.error}`, 'error');
+  }, [currentUser]);
+
+  // Worksheets tab: save one worksheet (scoped patch of just that one), email
+  // it, or delete it (owner only). Server checks: api/_worksheets.js.
+  const handleSaveWorksheet = useCallback(async ws => {
+    const r = await saveScoped(currentUser.token, 'worksheets', { [ws.code]: { [ws.id]: ws } });
+    if (r.ok) {
+      setWorksheets(r.data || {});
+      showToast(`Worksheet saved for ${STORE_CODE_TO_NAME[ws.code] || ws.code}.`);
+    } else {
+      showToast(`Worksheet not saved: ${r.error}`, 'error');
+    }
+    return r;
+  }, [currentUser]);
+  const handleEmailWorksheet = useCallback(async (code, id, to = 'dl') => {
+    const r = await emailWorksheet(currentUser.token, code, id, to);
+    if (r.ok) {
+      setWorksheets(prev => {
+        const w = prev?.[code]?.[id];
+        if (!w) return prev;
+        return { ...prev, [code]: { ...prev[code], [id]: { ...w, emails: { ...(w.emails || {}), [to]: { at: r.emailedAt, to: r.sentTo } } } } };
+      });
+      showToast(`Emailed to ${to === 'exec' ? 'Leadership' : r.sentTo}.`);
+    } else {
+      showToast(`Email not sent: ${r.error}`, 'error');
+    }
+    return r;
+  }, [currentUser]);
+  const handleDeleteWorksheet = useCallback(async (code, id) => {
+    const r = await saveScoped(currentUser.token, 'worksheets', { [code]: { [id]: null } });
+    if (r.ok) { setWorksheets(r.data || {}); showToast('Worksheet deleted.'); } else showToast(`Could not delete: ${r.error}`, 'error');
   }, [currentUser]);
 
   const handleFinalizeGoals = useCallback(async (month, test) => {
@@ -13883,7 +13924,7 @@ export default function App() {
   // login would get. Works on top of presenter mode's fakes when both are on.
   const viewScope = useMemo(() => {
     if (!viewAs || currentUser?.role !== 'owner') return null;
-    const src = presenterData || { report, history, weeklyHistory, giftCardHistory, tipsHistory, payRates, nameAliases, goals, milestoneGoals, managers, reviews, focusStylists, salonChecks, shiftHistory, apptHistory };
+    const src = presenterData || { report, history, weeklyHistory, giftCardHistory, tipsHistory, payRates, nameAliases, goals, milestoneGoals, managers, reviews, focusStylists, salonChecks, worksheets, shiftHistory, apptHistory };
     const emp = { role: viewAs.role || 'district_leader', store_codes: viewAs.storeCodes };
     const f = (key, v) => filterPayload(key, v, emp);
     const hist = f('daily_history', src.history || {});
@@ -13893,7 +13934,7 @@ export default function App() {
       giftCardHistory: f('gift_card_history_', src.giftCardHistory || {}),
       tipsHistory: {}, payRates: [], nameAliases: {}, leases: {}, lpData: null,
       goals: f('store_goals', src.goals), milestoneGoals: f('milestone_goals', src.milestoneGoals), managers: f('store_managers', src.managers),
-      reviews: f('reviews', src.reviews), focusStylists: f('focus_stylists', src.focusStylists), salonChecks: f('salon_checks', src.salonChecks),
+      reviews: f('reviews', src.reviews), focusStylists: f('focus_stylists', src.focusStylists), salonChecks: f('salon_checks', src.salonChecks), worksheets: f('worksheets', src.worksheets || {}),
       shiftHistory: f('shift_history_', src.shiftHistory || {}),
       apptHistory: f('appt_history_', src.apptHistory || {}),
       fallbackEmployeesByStore: getEmployeesByStoreFromHistory(hist, weekly),
@@ -13902,7 +13943,7 @@ export default function App() {
       teamTips: filterDailyHistory(src.tipsHistory || {}, new Set(viewAs.storeCodes)),
       full: src,
     };
-  }, [viewAs, currentUser, presenterData, report, history, weeklyHistory, giftCardHistory, tipsHistory, payRates, nameAliases, goals, milestoneGoals, managers, reviews, focusStylists, salonChecks, shiftHistory, apptHistory]);
+  }, [viewAs, currentUser, presenterData, report, history, weeklyHistory, giftCardHistory, tipsHistory, payRates, nameAliases, goals, milestoneGoals, managers, reviews, focusStylists, salonChecks, worksheets, shiftHistory, apptHistory]);
   // My Numbers in DL view: the DL's own lines, from every store (as the server does).
   const viewSelf = useMemo(() => {
     if (!viewScope) return null;
@@ -13975,18 +14016,18 @@ export default function App() {
   const canSeeSalonScores = canSalonCheck || u.role === 'manager';
   // The DL tab (every DL group side by side) is owner-only (user, 2026-11-10).
   // Focus Stores is leadership-only (owner role), like Leases.
-  const visibleTabs = TABS.filter(t => (t !== 'Focus Stores' || u.role === 'owner') && (t !== 'DL' || u.role === 'owner') && (t !== 'Setup' || u.role === 'owner') && (t !== 'Goals' || u.role !== 'employee') && (t !== 'Budgets' || u.role !== 'employee') && (t !== 'Leases' || u.role === 'owner') && (t !== 'Gift Cards' || u.role === 'owner' || u.role === 'district_leader') && (t !== 'Loss Prevention' || u.role === 'owner') && (t !== 'Coupons' || u.role === 'owner') && (t !== 'Focus Stylist' || canSeeFocus) && (t !== 'Shear Check' || canSeeSalonScores) && (t !== 'Team TSTH' || u.role === 'owner' || u.role === 'district_leader' || u.role === 'manager') && (t !== 'Scheduling' || u.role === 'owner' || u.role === 'district_leader' || u.role === 'manager'));
+  const visibleTabs = TABS.filter(t => (t !== 'Focus Stores' || u.role === 'owner') && (t !== 'DL' || u.role === 'owner') && (t !== 'Setup' || u.role === 'owner') && (t !== 'Goals' || u.role !== 'employee') && (t !== 'Budgets' || u.role !== 'employee') && (t !== 'Leases' || u.role === 'owner') && (t !== 'Gift Cards' || u.role === 'owner' || u.role === 'district_leader') && (t !== 'Loss Prevention' || u.role === 'owner') && (t !== 'Coupons' || u.role === 'owner') && (t !== 'Focus Stylist' || canSeeFocus) && (t !== 'Shear Check' || canSeeSalonScores) && (t !== 'Worksheets' || canSalonCheck) && (t !== 'Team TSTH' || u.role === 'owner' || u.role === 'district_leader' || u.role === 'manager') && (t !== 'Scheduling' || u.role === 'owner' || u.role === 'district_leader' || u.role === 'manager'));
   // A live weekly Stylist Report upload is no longer the only way to power
   // these tabs — Sales-Accrual + Attendance historical imports feed the
   // exact same tables via each tab's own current-month fallback (see
   // getCurrentMonthRange). Only actually block on "nothing at all yet".
   const hasHistoricalData = Object.keys(history || {}).length > 0 || Object.keys(weeklyHistory || {}).length > 0;
-  const needsReport = !report && !hasHistoricalData && (historyStatus === 'done' || historyStatus === 'error') && tab !== 'Setup' && tab !== 'Reviews' && tab !== 'Weekly' && tab !== 'Homepage' && tab !== 'My Numbers' && tab !== 'News' && tab !== 'HSA' && tab !== 'Goals' && tab !== 'Leases' && tab !== 'Gift Cards' && tab !== 'Loss Prevention' && tab !== 'Coupons' && tab !== 'Focus Stylist' && tab !== 'Shear Check' && tab !== 'Focus Stores' && tab !== 'Scheduling';
+  const needsReport = !report && !hasHistoricalData && (historyStatus === 'done' || historyStatus === 'error') && tab !== 'Setup' && tab !== 'Reviews' && tab !== 'Weekly' && tab !== 'Homepage' && tab !== 'My Numbers' && tab !== 'News' && tab !== 'HSA' && tab !== 'Goals' && tab !== 'Leases' && tab !== 'Gift Cards' && tab !== 'Loss Prevention' && tab !== 'Coupons' && tab !== 'Focus Stylist' && tab !== 'Shear Check' && tab !== 'Worksheets' && tab !== 'Focus Stores' && tab !== 'Scheduling';
 
   const d = viewing ? { ...viewScope, news: presenterData ? presenterData.news : news, employeeRoster: presenterData ? presenterData.employeeRoster : employeeRoster, reviewNotes: presenterData ? presenterData.reviewNotes : reviewNotes, goldCombs: presenterData ? presenterData.goldCombs : goldCombs, hsaSignups: presenterData ? presenterData.hsaSignups : hsaSignups, newsReads: presenterData ? presenterData.newsReads : newsReads, pointsSummary: presenterData ? presenterData.pointsSummary : pointsSummary }
     : presenterData
     ? { ...presenterData, fallbackEmployeesByStore: presenterFallbackEmployees }
-    : { news, tipsHistory, payRates, nameAliases, report, history, weeklyHistory, giftCardHistory, goals, milestoneGoals, managers, employeeRoster, reviews, reviewNotes, goldCombs, leases, hsaSignups, newsReads, pointsSummary, focusStylists, salonChecks, focusStores, shiftHistory, apptHistory, fallbackEmployeesByStore };
+    : { news, tipsHistory, payRates, nameAliases, report, history, weeklyHistory, giftCardHistory, goals, milestoneGoals, managers, employeeRoster, reviews, reviewNotes, goldCombs, leases, hsaSignups, newsReads, pointsSummary, focusStylists, salonChecks, worksheets, focusStores, shiftHistory, apptHistory, fallbackEmployeesByStore };
   const shownUserName = presenting ? fakePersonName(u.name) : u.name;
   // Scheduling tab + Tilly: each store-day's sales (service + retail).
   const schedSalesFor = (() => {
@@ -14118,6 +14159,14 @@ export default function App() {
             canPhotos={!presenting} token={currentUser.token} notify={showToast}
             isOwner={u.role === 'owner'} userName={u.name} />
         )}
+        {tab === 'Worksheets' && canSalonCheck && (
+          <WorksheetsTab
+            groups={groupStoresByLeader((d.report ? d.report.stores.map(s => ({ name: s.name, code: s.code })) : Object.keys(d.fallbackEmployeesByStore || {}).map(code => ({ code, name: STORE_CODE_TO_NAME[code] || `Store ${code}` }))).sort((a, b) => a.name.localeCompare(b.name)))}
+            worksheets={d.worksheets || {}} history={d.history} weeklyHistory={d.weeklyHistory} goals={d.goals} managers={d.managers}
+            reviews={d.reviews?.reviews || null} goalForRange={goalForRange}
+            onSave={handleSaveWorksheet} onEmail={handleEmailWorksheet} onDelete={handleDeleteWorksheet}
+            notify={showToast} isOwner={u.role === 'owner'} userName={u.name} />
+        )}
         {!needsReport && tab === 'Employees' && (report || hasHistoricalData) && (
           <EmployeesTab report={d.report} history={d.history} weeklyHistory={d.weeklyHistory} dateRange={dateRange} onDateRangeChange={setDateRange} query={queries.Employees} onQuery={v => setQuery('Employees', v)} managers={d.managers} employeeRoster={d.employeeRoster} fallbackEmployeesByStore={d.fallbackEmployeesByStore} />
         )}
@@ -14245,7 +14294,7 @@ export default function App() {
       </main>
       <AccountFooter token={currentUser.token} canDelete={currentUser.role !== 'owner' && !viewing && !presenting}
         onDeleted={() => { showToast('Your login was deleted.'); handleLogout(); }} />
-      {SHOW_TILLY &&<AIChatWidget key={`${presenting ? 'chat-presenting' : 'chat-live'}-${viewing ? viewAs.name : ''}`} report={d.report} fallbackEmployeesByStore={d.fallbackEmployeesByStore} history={d.history} weeklyHistory={d.weeklyHistory} goals={d.goals} reviews={d.reviews} employeeRoster={d.employeeRoster} reviewNotes={d.reviewNotes} goldCombs={d.goldCombs} managers={d.managers} milestoneGoals={d.milestoneGoals} news={d.news} events={events} points={d.pointsSummary} hsaSignups={d.hsaSignups} leases={u.role === 'owner' ? d.leases : null} newsReads={d.newsReads} giftCardHistory={u.role === 'owner' ? d.giftCardHistory : null} lpData={u.role === 'owner' ? (d.lpData || lpData) : null} focusStylists={d.focusStylists} salonChecks={d.salonChecks} salonQuestions={salonQuestions} payTracker={viewing ? viewTeamPayTracker : (payTracker || teamPayTracker)} myNumbersSummary={viewing ? null : myNumbersSummary} extraContext={u.role !== 'owner' ? (canSchedule ? schedTilly : null) : () => [schedTilly(), focusStoresContext(d.focusStores, d.goals, (code, mk) => focusMonthSales(mk)?.[code]?.sales || null, getCurrentMonthRange().end, code => STORE_CODE_TO_NAME[code] || `Store ${code}`), viewing ? '' : couponsContext(couponTilly), viewing ? '' : signageContext(screensTilly)].filter(Boolean).join('\n\n')} rankToken={!viewing && (u.role === 'manager' || u.role === 'district_leader') ? currentUser.token : null} />}
+      {SHOW_TILLY &&<AIChatWidget key={`${presenting ? 'chat-presenting' : 'chat-live'}-${viewing ? viewAs.name : ''}`} report={d.report} fallbackEmployeesByStore={d.fallbackEmployeesByStore} history={d.history} weeklyHistory={d.weeklyHistory} goals={d.goals} reviews={d.reviews} employeeRoster={d.employeeRoster} reviewNotes={d.reviewNotes} goldCombs={d.goldCombs} managers={d.managers} milestoneGoals={d.milestoneGoals} news={d.news} events={events} points={d.pointsSummary} hsaSignups={d.hsaSignups} leases={u.role === 'owner' ? d.leases : null} newsReads={d.newsReads} giftCardHistory={u.role === 'owner' ? d.giftCardHistory : null} lpData={u.role === 'owner' ? (d.lpData || lpData) : null} focusStylists={d.focusStylists} salonChecks={d.salonChecks} salonQuestions={salonQuestions} worksheets={d.worksheets} payTracker={viewing ? viewTeamPayTracker : (payTracker || teamPayTracker)} myNumbersSummary={viewing ? null : myNumbersSummary} extraContext={u.role !== 'owner' ? (canSchedule ? schedTilly : null) : () => [schedTilly(), focusStoresContext(d.focusStores, d.goals, (code, mk) => focusMonthSales(mk)?.[code]?.sales || null, getCurrentMonthRange().end, code => STORE_CODE_TO_NAME[code] || `Store ${code}`), viewing ? '' : couponsContext(couponTilly), viewing ? '' : signageContext(screensTilly)].filter(Boolean).join('\n\n')} rankToken={!viewing && (u.role === 'manager' || u.role === 'district_leader') ? currentUser.token : null} />}
     </div>
     </HundredDayContext.Provider>
     </FocusNamesContext.Provider>

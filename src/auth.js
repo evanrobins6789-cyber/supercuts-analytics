@@ -298,6 +298,10 @@ export function salonCheckPhotoUrls(token, code, paths) {
 export function salonCheckPhotoDelete(token, code, path) {
   return postWrite('/api/scoped-data', { action: 'salon-check-photo', op: 'delete', token, code, path });
 }
+// Worksheets tab: email one saved worksheet. to: 'exec' (Leadership) | 'dl' | 'manager' (api/_worksheets.js).
+export function emailWorksheet(token, code, id, to = 'dl') {
+  return postWrite('/api/scoped-data', { action: 'worksheet-email', token, code, id, to });
+}
 // to: 'exec' | 'dl' | 'manager' (api/_salon-check.js).
 export function emailSalonCheck(token, code, id, to = 'dl') {
   return postWrite('/api/scoped-data', { action: 'salon-check-email', token, code, id, to });

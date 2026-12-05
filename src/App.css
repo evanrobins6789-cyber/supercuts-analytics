@@ -2375,3 +2375,63 @@ body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 
 .po-svb-select { padding: 6px 10px; border: 1px solid #cfd6e4; border-radius: 8px; font-size: 14px; background: #fff; }
 .po-row--none { cursor: default; }
 .po-row--none:hover { background: transparent; }
+
+/* ─── Worksheets tab (src/WorksheetsTab.js) ──────────────────────────── */
+.ws-back { margin: 0 0 8px; }
+.ws-cat-title { margin: 0 0 10px; font-family: 'Barlow Condensed', sans-serif; font-size: 19px; font-weight: 600; text-transform: uppercase; color: var(--navy); border-bottom: 2px solid var(--navy); padding-bottom: 4px; }
+.ws-cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.ws-pick { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 14px 16px; border: 1px solid var(--line); border-left: 4px solid var(--navy-2); border-radius: 10px; background: var(--paper); cursor: pointer; font-family: 'Inter', sans-serif; }
+.ws-pick:hover { border-color: var(--navy-2); background: #fff; }
+.ws-pick-title { font-size: 16px; font-weight: 700; color: var(--navy); }
+.ws-pick-sub { font-size: 12.5px; color: var(--ink-soft); }
+.ws-pick-go { margin-top: 6px; font-size: 13px; font-weight: 600; color: var(--navy-2); }
+.ws-title-card { background: var(--navy); border-color: var(--navy); }
+.ws-sheet-title { margin: 0; font-family: 'Barlow Condensed', sans-serif; font-size: 22px; font-weight: 600; text-transform: uppercase; color: #fff; }
+.ws-sheet-sub { margin: 2px 0 0; font-size: 13px; color: #C9D4E3; }
+.ws-sec-title { margin: -14px -16px 10px; padding: 9px 16px; background: #EEF1F5; border-bottom: 1px solid var(--line); border-radius: 12px 12px 0 0; font-family: 'Inter', sans-serif; font-size: 15px; font-weight: 700; color: var(--navy); }
+.ws-intro { margin: 0 0 8px; font-size: 13px; color: var(--ink-soft); line-height: 1.45; }
+.ws-section > .sc-field { max-width: 520px; margin-top: 10px; }
+.ws-field { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }
+.ws-field:first-of-type { margin-top: 2px; }
+.ws-label { font-size: 14px; font-weight: 700; color: var(--navy); }
+.ws-hint { font-size: 12.5px; color: var(--ink-soft); line-height: 1.4; }
+.ws-auto-hint { font-size: 12.5px; color: var(--navy-2); background: #EEF4FB; border: 1px solid #D5E2F1; border-radius: 6px; padding: 5px 8px; }
+.ws-text { width: 100%; box-sizing: border-box; font-size: 14px; resize: vertical; margin-bottom: 0; }
+.ws-note { margin: 12px 0 0; padding: 8px 12px; border-left: 3px solid var(--gold); background: #FBF6E6; font-size: 13px; font-weight: 600; color: var(--navy); }
+.ws-range { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ws-range .text-input { margin-bottom: 0; max-width: 190px; }
+.ws-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px 14px; }
+.ws-check { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; color: #222; cursor: pointer; }
+.ws-check input { margin-top: 3px; width: 17px; height: 17px; flex: 0 0 auto; }
+.ws-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.ws-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.ws-table th { text-align: left; padding: 6px 8px; background: var(--paper); border: 1px solid var(--line); font-size: 12px; font-weight: 700; color: var(--navy); white-space: nowrap; }
+.ws-table td { padding: 0; border: 1px solid var(--line); vertical-align: middle; }
+.ws-table th.ws-wide { min-width: 200px; }
+.ws-table .ws-narrow { width: 70px; text-align: center; }
+.ws-table td.ws-narrow input[type=checkbox] { width: 18px; height: 18px; }
+.ws-row-label { padding: 6px 8px !important; font-weight: 600; color: var(--navy); background: #FAFBFC; white-space: nowrap; }
+.ws-cell { width: 100%; min-width: 90px; box-sizing: border-box; border: 0; padding: 8px; font: inherit; font-size: 14px; color: var(--navy); background: transparent; }
+.ws-cell:focus { outline: 2px solid var(--navy-2); outline-offset: -2px; background: #fff; }
+.ws-metric-table { max-width: 560px; }
+.ws-stylist-table .ws-cell { min-width: 70px; }
+.ws-stylist-table td:first-child .ws-cell { min-width: 140px; }
+.ws-goal-row td { background: #FBFCFD; }
+.ws-add { align-self: flex-start; margin-top: 4px; }
+.ws-tagline { margin: 0 0 8px; font-weight: 600; color: var(--navy); font-size: 14px; }
+.ws-saved-filters { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.ws-saved-filters .text-input { max-width: 260px; margin-bottom: 0; }
+.ws-saved-row { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--line); }
+.ws-saved-main { min-width: 0; }
+.ws-saved-title { margin: 0; font-weight: 700; color: var(--navy); font-size: 14.5px; }
+.ws-saved-meta { margin: 2px 0 0; font-size: 12.5px; color: var(--ink-soft); }
+.ws-saved-head { margin: 4px 0 0; font-size: 13px; color: #333; }
+.ws-saved-btns { display: flex; gap: 6px 10px; flex-wrap: wrap; justify-content: flex-end; align-items: center; flex: 0 0 auto; max-width: 50%; }
+.ws-delete { color: var(--red); }
+@media (max-width: 700px) {
+  .ws-saved-row { flex-direction: column; }
+  .ws-saved-btns { max-width: none; justify-content: flex-start; }
+  .ws-checks { grid-template-columns: 1fr; }
+}
+/* Wide tables scroll inside their box instead of widening the page on phones. */
+.ws-form, .ws-section, .ws-field, .ws-table-wrap { min-width: 0; max-width: 100%; }

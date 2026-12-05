@@ -341,6 +341,59 @@ export async function removeDeletedVisitPhotos(supabase, before, patch) {
   } catch { /* see above */ }
 }
 
+// Checks that can fail before anything is loaded: no DL for a DL send, or
+// email not configured. { status, message } or null.
+export function storeEmailSetupError(to, code) {
+  if (to === 'dl' && !getLeaderForStoreCode(code)) return { status: 400, message: 'This store has no District Leader in the roster, so there\'s no one to email.' };
+  if (!process.env.GOALS_EMAIL_WEBAPP_URL || !process.env.LEADERBOARD_EMAIL_SECRET) return { status: 500, message: 'Email isn\'t set up yet: the Apps Script web app URL (GOALS_EMAIL_WEBAPP_URL) is missing in Vercel.' };
+  return null;
+}
+
+// Sends one built email ({ subject, html }) about a store to one audience
+// (see the list below) through the Apps Script web app. Shared by Shear Check
+// and the Worksheets tab (api/_worksheets.js). Returns { sentTo, result }, or
+// { error, status } for something the user can fix; throws on a script/
+// network failure.
+export async function sendStoreEmail(supabase, { to, code, email, execName = 'Executive team' }) {
+  const setupError = storeEmailSetupError(to, code);
+  if (setupError) return { error: setupError.message, status: setupError.status };
+  const leader = getLeaderForStoreCode(code);
+  let manager = null;
+  if (to === 'manager') {
+    const { data: mRow, error: mError } = await supabase.from('weekly_report').select('payload').eq('report_id', 'manager_emails').maybeSingle();
+    if (mError) throw new Error(mError.message);
+    manager = mRow?.payload?.[code] || null;
+    if (!manager?.email) return { status: 400, error: 'No manager email on file for this store. The owner can add it in Setup → Managers (upload the Master Salon List).' };
+  }
+  const body = { secret: process.env.LEADERBOARD_EMAIL_SECRET, action: 'goals', test: false, emails: {} };
+  if (to === 'dl') body.emails = { [leader.leaderName]: email };
+  if (to === 'exec') body.leadership = email;
+  if (to === 'manager') body.direct = [{ to: manager.email, subject: email.subject, html: email.html }];
+  const scriptRes = await fetch(process.env.GOALS_EMAIL_WEBAPP_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    redirect: 'follow',
+  });
+  const text = await scriptRes.text();
+  let result;
+  try { result = JSON.parse(text); } catch {
+    throw new Error('The Apps Script web app didn\'t answer. Check it\'s deployed with "Who has access: Anyone".');
+  }
+  if (!result.ok) throw new Error(result.error || 'The Apps Script web app reported a problem.');
+  if (to === 'dl') {
+    if (!(result.sent || []).length) return { status: 400, error: `No email address is set up for ${leader.leaderName} in the Apps Script RECIPIENTS list, so nothing was sent.` };
+    return { sentTo: leader.leaderName, result };
+  }
+  if (to === 'exec') {
+    if (!(result.leadershipSent || []).length) return { status: 400, error: 'No executive team addresses (mapped to \'ALL\') in the Apps Script RECIPIENTS list, so nothing was sent.' };
+    return { sentTo: execName, result };
+  }
+  if (!Array.isArray(result.directSent)) return { status: 400, error: 'The Apps Script needs updating before it can email managers: copy the Weekly Leaderboard script again from Setup → Email Reports, paste it in (keep SHARED_SECRET and RECIPIENTS), then Deploy → Manage deployments → New version.' };
+  if (!result.directSent.length) return { status: 400, error: `${manager.email} doesn't look like a valid email address, so nothing was sent.` };
+  return { sentTo: manager.name, result };
+}
+
 // Send one saved visit to one audience (Shear Check buttons, 2026-12-03):
 //   to = 'dl'      the store's DL / Area Supervisor (Apps Script RECIPIENTS
 //                  address mapped to that leader's name),
@@ -367,15 +420,9 @@ export async function handleSalonCheckEmail(req, res) {
     res.status(403).json({ error: 'You can only email salon checks for your own stores.' });
     return;
   }
-  const leader = getLeaderForStoreCode(code);
-  if (to === 'dl' && !leader) {
-    res.status(400).json({ error: 'This store has no District Leader in the roster, so there\'s no one to email.' });
-    return;
-  }
-  const webAppUrl = process.env.GOALS_EMAIL_WEBAPP_URL;
-  const secret = process.env.LEADERBOARD_EMAIL_SECRET;
-  if (!webAppUrl || !secret) {
-    res.status(500).json({ error: 'Email isn\'t set up yet: the Apps Script web app URL (GOALS_EMAIL_WEBAPP_URL) is missing in Vercel.' });
+  const setupError = storeEmailSetupError(to, code);
+  if (setupError) {
+    res.status(setupError.status).json({ error: setupError.message });
     return;
   }
   try {
@@ -385,16 +432,6 @@ export async function handleSalonCheckEmail(req, res) {
     if (!visit) {
       res.status(404).json({ error: 'That salon check isn\'t saved yet.' });
       return;
-    }
-    let manager = null;
-    if (to === 'manager') {
-      const { data: mRow, error: mError } = await supabase.from('weekly_report').select('payload').eq('report_id', 'manager_emails').maybeSingle();
-      if (mError) throw new Error(mError.message);
-      manager = mRow?.payload?.[code] || null;
-      if (!manager?.email) {
-        res.status(400).json({ error: 'No manager email on file for this store. The owner can add it in Setup → Managers (upload the Master Salon List).' });
-        return;
-      }
     }
     const proto = (req.headers['x-forwarded-proto'] || 'https').split(',')[0];
     const siteUrl = req.headers.host ? `${proto}://${req.headers.host}` : null;
@@ -407,48 +444,12 @@ export async function handleSalonCheckEmail(req, res) {
       photoUrls = Object.fromEntries((signed || []).filter(d => d.signedUrl).map(d => [d.path, d.signedUrl]));
     }
     const email = buildSalonCheckEmail({ visit, storeName, siteUrl, photoUrls });
-
-    const body = { secret, action: 'goals', test: false, emails: {} };
-    if (to === 'dl') body.emails = { [leader.leaderName]: email };
-    if (to === 'exec') body.leadership = email;
-    if (to === 'manager') body.direct = [{ to: manager.email, subject: email.subject, html: email.html }];
-    const scriptRes = await fetch(webAppUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      redirect: 'follow',
-    });
-    const text = await scriptRes.text();
-    let result;
-    try { result = JSON.parse(text); } catch {
-      throw new Error('The Apps Script web app didn\'t answer. Check it\'s deployed with "Who has access: Anyone".');
+    const sent = await sendStoreEmail(supabase, { to, code, email });
+    if (sent.error) {
+      res.status(sent.status).json({ error: sent.error });
+      return;
     }
-    if (!result.ok) throw new Error(result.error || 'The Apps Script web app reported a problem.');
-
-    let sentTo;
-    if (to === 'dl') {
-      if (!(result.sent || []).length) {
-        res.status(400).json({ error: `No email address is set up for ${leader.leaderName} in the Apps Script RECIPIENTS list, so nothing was sent.` });
-        return;
-      }
-      sentTo = leader.leaderName;
-    } else if (to === 'exec') {
-      if (!(result.leadershipSent || []).length) {
-        res.status(400).json({ error: 'No executive team addresses (mapped to \'ALL\') in the Apps Script RECIPIENTS list, so nothing was sent.' });
-        return;
-      }
-      sentTo = 'Executive team';
-    } else {
-      if (!Array.isArray(result.directSent)) {
-        res.status(400).json({ error: 'The Apps Script needs updating before it can email managers: copy the Weekly Leaderboard script again from Setup → Email Reports, paste it in (keep SHARED_SECRET and RECIPIENTS), then Deploy → Manage deployments → New version.' });
-        return;
-      }
-      if (!result.directSent.length) {
-        res.status(400).json({ error: `${manager.email} doesn't look like a valid email address, so nothing was sent.` });
-        return;
-      }
-      sentTo = manager.name;
-    }
+    const { sentTo, result } = sent;
 
     // Record who it went to (re-read so a save in between isn't lost).
     const emailedAt = new Date().toISOString();

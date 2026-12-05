@@ -139,6 +139,9 @@ export function filterPayload(key, payload, employee) {
     if (employee.role === 'manager') return salonScoresOnly(payload, allowed);
     return {};
   }
+  // Worksheets tab (2026-12-05): DLs get their own stores' worksheets;
+  // managers and employees get none.
+  if (key === 'worksheets') return employee.role === 'district_leader' ? filterCodeKeyedObject(payload, allowed) : {};
   if (key === 'salon_check_questions') return employee.role === 'district_leader' ? payload : {};
   // Gift card sales: a DL gets their own stores' days (Gift Cards tab, the
   // user's call 2026-11-03); managers/employees get nothing. Same
