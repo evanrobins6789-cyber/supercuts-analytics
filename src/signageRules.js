@@ -5,7 +5,8 @@
 //
 // Config (weekly_report `signage_config`, owner only):
 //   media:     [{ id, name, type: 'image'|'video', path, url, size, uploadedAt }]
-//   playlists: [{ id, name, fit: 'contain'|'cover', items: [{ id, mediaId, seconds }] }]
+//   playlists: [{ id, name, kind: 'menu'|'ads', fit: 'contain'|'cover', items: [{ id, mediaId, seconds }] }]
+//              (a rule's tv is always its playlist's kind: menu → 1, ads → 2)
 //   groups:    [{ id, name, stores: [code] }]   store groups, e.g. one per state (2026-12-06)
 //   rules:     [{ id, playlistId, where: 'all'|'group'|'dl'|'stores', groupId, dl, stores: [code], tv: 0|1|2, start, end, createdAt }]
 // tv = which Pi in the store (2026-12-06): 1 = Menu TV, 2 = Ads TV, 0 = both.
@@ -29,6 +30,20 @@ export const SCREEN_KINDS = [
   { tv: 2, key: 'ads', label: 'Ads TV', icon: '📣' },
 ];
 export const MAX_TVS = SCREEN_KINDS.length;
+
+// Playlist kinds (2026-12-07): a menu board (one picture that stays up) only
+// ever goes on Menu TVs; an ad playlist (several that take turns) only on Ads
+// TVs. A rule's screen always follows its playlist's kind.
+export const KIND_TV = { menu: 1, ads: 2 };
+// Playlists saved before kinds existed: go by the screen their rules used,
+// else more than one item = ads.
+export function inferKind(playlist, rules) {
+  if (playlist.kind === 'menu' || playlist.kind === 'ads') return playlist.kind;
+  const tvs = (rules || []).filter(r => r.playlistId === playlist.id).map(r => Number(r.tv));
+  if (tvs.includes(2)) return 'ads';
+  if (tvs.includes(1)) return 'menu';
+  return (playlist.items || []).length > 1 ? 'ads' : 'menu';
+}
 export const screenLabel = tv => (SCREEN_KINDS.find(k => k.tv === Number(tv)) || {}).label || `TV ${tv}`;
 
 const LEVEL = { all: 1, group: 2, dl: 3, stores: 4 };
@@ -49,12 +64,15 @@ export function cleanConfig(raw) {
     .map(p => ({
       id: str(p.id, 60),
       name: str(p.name, 100) || 'Untitled',
+      kind: inferKind(p, raw.rules),
       fit: p.fit === 'cover' ? 'cover' : 'contain',
       items: (Array.isArray(p.items) ? p.items : [])
         .filter(it => it && mediaIds.has(it.mediaId))
         .map(it => ({ id: str(it.id, 60), mediaId: str(it.mediaId, 60), seconds: Math.min(3600, Math.max(3, Math.round(Number(it.seconds) || DEFAULT_IMAGE_SECONDS))) })),
     }));
   const playlistIds = new Set(playlists.map(p => p.id));
+  const kindOfPlaylist = {};
+  playlists.forEach(p => { kindOfPlaylist[p.id] = p.kind; });
   const groups = (Array.isArray(raw.groups) ? raw.groups : [])
     .filter(g => g && g.id)
     .map(g => ({ id: str(g.id, 60), name: str(g.name, 60) || 'Untitled group', stores: codes(g.stores, 300) }));
@@ -68,7 +86,7 @@ export function cleanConfig(raw) {
       groupId: r.where === 'group' && groupIds.has(r.groupId) ? r.groupId : '',
       dl: r.where === 'dl' ? str(r.dl, 100) : '',
       stores: r.where === 'stores' ? codes(r.stores, 300) : [],
-      tv: Math.min(MAX_TVS, Math.max(0, Math.round(Number(r.tv) || 0))),
+      tv: KIND_TV[kindOfPlaylist[r.playlistId]],
       start: isDate(r.start) ? r.start : '',
       end: isDate(r.end) ? r.end : '',
       createdAt: str(r.createdAt, 40),
@@ -84,7 +102,9 @@ export function buildManifest(config, dlStores, version) {
   const groupStores = {};
   (config.groups || []).forEach(g => { groupStores[g.id] = (g.stores || []).map(String); });
   const playlists = {};
+  const tvOf = {};
   (config.playlists || []).forEach(p => {
+    tvOf[p.id] = KIND_TV[inferKind(p, config.rules)];
     playlists[p.id] = {
       fit: p.fit === 'cover' ? 'cover' : 'contain',
       items: (p.items || []).filter(it => media[it.mediaId]).map(it => ({
@@ -100,7 +120,7 @@ export function buildManifest(config, dlStores, version) {
       : r.where === 'dl' ? ((dlStores || {})[r.dl] || [])
       : r.where === 'group' ? (groupStores[r.groupId] || [])
       : (r.stores || []),
-    tv: Number(r.tv) || 0,
+    tv: tvOf[r.playlistId] || Number(r.tv) || 0,
     start: r.start || '',
     end: r.end || '',
     createdAt: r.createdAt || '',

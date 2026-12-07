@@ -4,7 +4,7 @@ import { STORE_CODE_TO_NAME } from './storeDirectory';
 import { LEADER_ROSTER_SECTIONS } from './leaderRoster';
 import { isWriteBlocked, PRESENTER_BLOCKED_ERROR } from './presenter';
 import { storeState } from './payTracker';
-import { buildManifest, pickRule, SIGNAGE_BUCKET, DEFAULT_IMAGE_SECONDS, SCREEN_KINDS, screenLabel } from './signageRules';
+import { buildManifest, pickRule, inferKind, KIND_TV, SIGNAGE_BUCKET, DEFAULT_IMAGE_SECONDS, SCREEN_KINDS, screenLabel } from './signageRules';
 
 // ─── Setup → TV Screens (2026-12-04, reworked 2026-12-06) ──────────────────
 // Our own replacement for Skykit menu boards. A store can have two Raspberry
@@ -32,6 +32,15 @@ const storeName = code => STORE_CODE_TO_NAME[code] || `Store ${code}`;
 const EMPTY = { media: [], playlists: [], groups: [], rules: [] };
 const isOnline = s => s && Date.now() - new Date(s.at).getTime() < ONLINE_MINUTES * 60000;
 const kindOf = tv => SCREEN_KINDS.find(k => k.tv === Number(tv));
+
+// Every playlist is a menu board (one picture, Menu TVs only) or an ad
+// playlist (takes turns, Ads TVs only); a rule's screen follows its playlist.
+function withKinds(cfg) {
+  const playlists = (cfg.playlists || []).map(p => ({ ...p, kind: inferKind(p, cfg.rules) }));
+  const kinds = {};
+  playlists.forEach(p => { kinds[p.id] = p.kind; });
+  return { ...cfg, playlists, rules: (cfg.rules || []).map(r => (kinds[r.playlistId] ? { ...r, tv: KIND_TV[kinds[r.playlistId]] } : r)) };
+}
 
 async function post(body) {
   try {
@@ -101,6 +110,15 @@ function whyNot(file) {
   if (!OK_TYPES.includes(file.type)) return 'Only JPG, PNG, WebP, GIF pictures and MP4/WebM videos work.';
   if (file.size > MAX_UPLOAD_MB * 1048576) return `It's ${fmtSize(file.size)}; the limit is ${MAX_UPLOAD_MB} MB. Export a smaller 1080p MP4.`;
   return null;
+}
+
+// Rough length of one loop of an ad playlist (videos counted separately).
+function fmtLoop(p, mediaById) {
+  let secs = 0;
+  let vids = 0;
+  p.items.forEach(it => { if (mediaById[it.mediaId]?.type === 'video') vids++; else secs += Number(it.seconds) || DEFAULT_IMAGE_SECONDS; });
+  const t = secs < 60 ? `${secs} sec` : `${Math.round(secs / 6) / 10} min`;
+  return vids ? `${t} + ${vids} video${vids === 1 ? '' : 's'}` : t;
 }
 
 function Thumb({ media, small }) {
@@ -237,7 +255,7 @@ export function ScreensSetupTab({ token }) {
     const r = await loadScreens(token);
     if (!r.ok) { setLoadError(r.error); return; }
     setLoadError(null);
-    setConfig({ ...EMPTY, ...(r.config || {}) });
+    setConfig(withKinds({ ...EMPTY, ...(r.config || {}) }));
     setSeen((r.seen || []).filter(s => kindOf(s.tv)));
     setManifestUrl(r.manifestUrl || '');
     setOnlyPi(prev => (prev === null ? (r.seen || []).length > 0 : prev));
@@ -262,7 +280,7 @@ export function ScreensSetupTab({ token }) {
   // Every change saves itself (short delay so typing doesn't save per key).
   const change = useCallback((fn, delay = 700) => {
     setConfig(prev => {
-      const next = fn(prev);
+      const next = withKinds(fn(prev));
       latest.current = next;
       return next;
     });
@@ -373,7 +391,17 @@ export function ScreensSetupTab({ token }) {
 
   // ── Playlists ──
   const editPlaylist = (id, fn, delay) => change(c => ({ ...c, playlists: c.playlists.map(p => (p.id === id ? fn(p) : p)) }), delay);
-  const addPlaylist = () => change(c => ({ ...c, playlists: [...c.playlists, { id: genId(), name: `Playlist ${c.playlists.length + 1}`, fit: 'contain', items: [] }] }), 0);
+  const addPlaylist = kind => change(c => {
+    const n = c.playlists.filter(p => p.kind === kind).length + 1;
+    return { ...c, playlists: [...c.playlists, { id: genId(), kind, name: kind === 'menu' ? `Menu board ${n}` : `Ads ${n}`, fit: kind === 'menu' ? 'contain' : 'cover', items: [] }] };
+  }, 0);
+  // Switching kinds moves its rules to the other screen; a menu board keeps one picture.
+  const switchKind = p => {
+    const to = p.kind === 'menu' ? 'ads' : 'menu';
+    if (to === 'menu' && p.items.length > 1 && !window.confirm(`A menu board shows one picture. Keep only the first of the ${p.items.length}?`)) return;
+    editPlaylist(p.id, pl => ({ ...pl, kind: to, items: to === 'menu' ? pl.items.slice(0, 1) : pl.items }), 0);
+  };
+  const setMenuPicture = (p, mediaId) => editPlaylist(p.id, pl => ({ ...pl, items: mediaId ? [{ id: genId(), mediaId, seconds: DEFAULT_IMAGE_SECONDS }] : [] }), 0);
   const deletePlaylist = p => {
     const rulesUsing = config.rules.filter(r => r.playlistId === p.id).length;
     if (!window.confirm(`Delete playlist "${p.name}"?${rulesUsing ? ` ${rulesUsing} rule${rulesUsing === 1 ? '' : 's'} or store choice${rulesUsing === 1 ? '' : 's'} using it will be removed too.` : ''}`)) return;
@@ -413,9 +441,10 @@ export function ScreensSetupTab({ token }) {
 
   // ── Rules ──
   const editRule = (id, patch, delay) => change(c => ({ ...c, rules: c.rules.map(r => (r.id === id ? { ...r, ...patch } : r)) }), delay);
-  const addRule = () => {
-    if (!config.playlists.length) return;
-    change(c => ({ ...c, rules: [...c.rules, { id: genId(), playlistId: c.playlists[0].id, where: 'all', groupId: '', dl: '', stores: [], tv: 1, start: '', end: '', createdAt: new Date().toISOString() }] }), 0);
+  const addRule = kind => {
+    const first = config.playlists.find(p => p.kind === kind);
+    if (!first) return;
+    change(c => ({ ...c, rules: [...c.rules, { id: genId(), playlistId: first.id, where: 'all', groupId: '', dl: '', stores: [], tv: KIND_TV[kind], start: '', end: '', createdAt: new Date().toISOString() }] }), 0);
   };
   const deleteRule = r => {
     if (!window.confirm('Remove this rule?')) return;
@@ -457,12 +486,90 @@ export function ScreensSetupTab({ token }) {
   const ungrouped = stores.filter(c => !(config.groups || []).some(g => g.stores.includes(c)));
   const menu = countKind(1);
   const ads = countKind(2);
+  const menuBoards = config.playlists.filter(p => p.kind === 'menu');
+  const adPlaylists = config.playlists.filter(p => p.kind === 'ads');
+
+  // "Where it plays" for one kind, shown under its playlists. Not a
+  // component (a component defined in here would remount on every keystroke).
+  const renderRules = kind => {
+    const tv = KIND_TV[kind];
+    const own = kind === 'menu' ? menuBoards : adPlaylists;
+    const list = generalRules.filter(r => r.tv === tv);
+    const choices = storeChoices.filter(r => r.tv === tv);
+    return (
+      <div className="scr-rules">
+        <p className="scr-field-title">{kind === 'menu' ? 'Which stores get which menu board' : 'Which stores get which ads'}</p>
+        <p className="scr-muted">If more than one fits a store: a rule with dates (a promo) wins, then one store's own choice or picked stores, then a DL's stores, then a store group, then all stores; then the newest. A screen with nothing set stays black.</p>
+        {list.map(r => {
+          const active = (!r.start || todayISO() >= r.start) && (!r.end || todayISO() <= r.end);
+          return (
+            <div key={r.id} className={`scr-rule ${active ? '' : 'scr-rule--off'}`}>
+              <div className="scr-row">
+                <label className="scr-field">Play
+                  <select className="scr-input" value={r.playlistId} onChange={e => editRule(r.id, { playlistId: e.target.value }, 0)}>
+                    {own.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </select>
+                </label>
+                <label className="scr-field">At
+                  <select className="scr-input" value={r.where} onChange={e => editRule(r.id, { where: e.target.value }, 0)}>
+                    <option value="all">All stores</option>
+                    <option value="group">A store group</option>
+                    <option value="dl">One DL's stores</option>
+                    <option value="stores">Stores I pick</option>
+                  </select>
+                </label>
+                {r.where === 'group' && (
+                  <label className="scr-field">Group
+                    <select className="scr-input" value={r.groupId || ''} onChange={e => editRule(r.id, { groupId: e.target.value }, 0)}>
+                      <option value="">{(config.groups || []).length ? 'Pick a group…' : 'Make a group first (above)'}</option>
+                      {(config.groups || []).map(g => <option key={g.id} value={g.id}>{g.name} ({g.stores.length})</option>)}
+                    </select>
+                  </label>
+                )}
+                {r.where === 'dl' && (
+                  <label className="scr-field">DL
+                    <select className="scr-input" value={r.dl} onChange={e => editRule(r.id, { dl: e.target.value }, 0)}>
+                      <option value="">Pick a DL…</option>
+                      {leaders.map(n => <option key={n} value={n}>{n}</option>)}
+                    </select>
+                  </label>
+                )}
+                <label className="scr-field">From (optional)
+                  <input type="date" className="scr-input" value={r.start} onChange={e => editRule(r.id, { start: e.target.value }, 0)} />
+                </label>
+                <label className="scr-field">To (optional)
+                  <input type="date" className="scr-input" value={r.end} onChange={e => editRule(r.id, { end: e.target.value }, 0)} />
+                </label>
+                <button type="button" className="scr-link scr-link--danger" onClick={() => deleteRule(r)}>Remove</button>
+              </div>
+              {r.where === 'stores' && <StorePicker selected={r.stores || []} onChange={list2 => editRule(r.id, { stores: list2 }, 0)} groups={config.groups} />}
+              <p className="scr-muted">{describeRule(r, groupById)}{active ? '' : ' · not active today'}</p>
+            </div>
+          );
+        })}
+        {own.length > 0
+          ? <button type="button" className="scr-btn" onClick={() => addRule(kind)}>+ Add where it plays</button>
+          : <p className="scr-muted">Make {kind === 'menu' ? 'a menu board' : 'an ad playlist'} first.</p>}
+        {choices.length > 0 && (
+          <div className="scr-choices">
+            <p className="scr-field-title">Set for one store only (from the board)</p>
+            {choices.map(r => (
+              <div key={r.id} className="scr-choice">
+                <span>{storeName(r.stores[0])} → <strong>{playlistById[r.playlistId]?.name}</strong></span>
+                <button type="button" className="scr-link" onClick={() => chooseForStore(r.stores[0], r.tv, NORMAL)}>Back to the rules</button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="setup-section scr">
       <div className="setup-sql-card">
         <p className="chart-title">📺 TV Screens</p>
-        <p className="step-body">Each store can have two Raspberry Pis: one on the <strong>🍽️ Menu TV</strong> and one on the <strong>📣 Ads TV</strong> (some stores have just one). The board below shows every store with both screens side by side: whether the Pi is there and online, what it's playing, and why. Changes save on their own, and the TVs switch over within about a minute.</p>
+        <p className="step-body">Each store can have two Raspberry Pis: one on the <strong>🍽️ Menu TV</strong> and one on the <strong>📣 Ads TV</strong> (some stores have just one). The <strong>Menu TV</strong> always shows one menu board; the <strong>Ads TV</strong> cycles through an ad playlist. The board below shows every store with both screens side by side: whether the Pi is there and online, what it's playing, and why. Changes save on their own, and the TVs switch over within about a minute.</p>
         <p className={`scr-save scr-save--${saveState.kind}`}>{saveState.text || (config.savedAt ? `Last saved ${ago(config.savedAt)}.` : 'Nothing saved yet.')}</p>
       </div>
 
@@ -501,7 +608,7 @@ export function ScreensSetupTab({ token }) {
                   <span className="scr-muted">{b.code} · {storeState(b.code)}</span>
                 </div>
                 {b.screens.map(s => (
-                  <ScreenCell key={s.kind.key} {...s} playlists={config.playlists} mediaById={mediaById} groupById={groupById}
+                  <ScreenCell key={s.kind.key} {...s} playlists={config.playlists.filter(p => KIND_TV[p.kind] === s.kind.tv)} mediaById={mediaById} groupById={groupById}
                     previewUrl={previewUrl(b.code, s.kind.tv)} onChoose={id => chooseForStore(b.code, s.kind.tv, id)} />
                 ))}
               </div>
@@ -569,11 +676,46 @@ export function ScreensSetupTab({ token }) {
         ) : <p className="scr-muted">No files yet.</p>}
       </div>
 
-      {/* Playlists */}
+      {/* Menu boards */}
       <div className="setup-sql-card">
-        <p className="chart-title">Playlists</p>
-        <p className="step-body">A playlist is what one TV loops through. A menu board can be a playlist with a single picture. Name them so it's clear which screen they're for (e.g. "Menu – PA prices", "Ads – Holiday").</p>
-        {config.playlists.map(p => {
+        <p className="chart-title">🍽️ Menu boards</p>
+        <p className="step-body">A menu board is one picture that stays up on the <strong>Menu TV</strong>. Make one per price list (for example "Menu – PA" and "Menu – NJ/DE"), then pick below which stores get which.</p>
+        {menuBoards.length ? (
+          <div className="scr-menu-grid">
+            {menuBoards.map(p => {
+              const m = mediaById[p.items[0]?.mediaId];
+              const n = playingCount(p.id);
+              return (
+                <div key={p.id} className="scr-menu-card">
+                  {m ? <a href={m.url} target="_blank" rel="noreferrer"><Thumb media={m} /></a> : <div className="scr-thumb">No picture yet</div>}
+                  <input className="scr-input scr-input--name" value={p.name} onChange={e => { const v = e.target.value; editPlaylist(p.id, pl => ({ ...pl, name: v })); }} />
+                  <select className="scr-input" value={p.items[0]?.mediaId || ''} onChange={e => setMenuPicture(p, e.target.value)}>
+                    <option value="">{config.media.length ? 'Pick the picture…' : 'Upload a picture first (above)'}</option>
+                    {config.media.map(x => <option key={x.id} value={x.id}>{x.type === 'video' ? '▶ ' : ''}{x.name}</option>)}
+                  </select>
+                  <select className="scr-input" value={p.fit} onChange={e => { const v = e.target.value; editPlaylist(p.id, pl => ({ ...pl, fit: v }), 0); }}>
+                    <option value="contain">Show the whole picture</option>
+                    <option value="cover">Fill the whole TV (edges may be cut)</option>
+                  </select>
+                  <span className="scr-muted">{n ? `On ${n} Menu TV${n === 1 ? '' : 's'} now` : 'Not on any TV right now'}</span>
+                  <div className="scr-menu-links">
+                    <button type="button" className="scr-link" onClick={() => switchKind(p)}>Make it an ad playlist</button>
+                    <button type="button" className="scr-link scr-link--danger" onClick={() => deletePlaylist(p)}>Delete</button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : <p className="scr-muted">No menu boards yet.</p>}
+        <button type="button" className="scr-btn" onClick={() => addPlaylist('menu')}>+ New menu board</button>
+        {renderRules('menu')}
+      </div>
+
+      {/* Ad playlists */}
+      <div className="setup-sql-card">
+        <p className="chart-title">📣 Ad playlists</p>
+        <p className="step-body">Pictures and videos that take turns on the <strong>Ads TV</strong>, over and over. Each picture stays up for the seconds you set; a video plays to the end. Different stores or groups can get different ad playlists.</p>
+        {adPlaylists.map(p => {
           const n = playingCount(p.id);
           return (
             <div key={p.id} className="scr-playlist">
@@ -583,8 +725,9 @@ export function ScreensSetupTab({ token }) {
                   <option value="contain">Show the whole picture (black edges if it doesn't match the TV)</option>
                   <option value="cover">Fill the whole TV (edges may be cut off)</option>
                 </select>
-                <span className="scr-muted">{n ? `Playing on ${n} TV${n === 1 ? '' : 's'} now` : 'Not on any TV right now'}</span>
-                <button type="button" className="scr-link scr-link--danger" onClick={() => deletePlaylist(p)}>Delete playlist</button>
+                <span className="scr-muted">{p.items.length} item{p.items.length === 1 ? '' : 's'}, about {fmtLoop(p, mediaById)} per loop · {n ? `on ${n} Ads TV${n === 1 ? '' : 's'} now` : 'not on any TV right now'}</span>
+                <button type="button" className="scr-link" onClick={() => switchKind(p)}>Make it a menu board</button>
+                <button type="button" className="scr-link scr-link--danger" onClick={() => deletePlaylist(p)}>Delete</button>
               </div>
               {p.items.length ? (
                 <ol className="scr-items">
@@ -592,13 +735,12 @@ export function ScreensSetupTab({ token }) {
                     const m = mediaById[it.mediaId];
                     return (
                       <li key={it.id} className="scr-item">
+                        <span className="scr-item-num">{i + 1}</span>
                         <Thumb media={m} small />
                         <span className="scr-item-name">{m ? m.name : '(deleted)'}</span>
                         {m && m.type === 'video'
                           ? <span className="scr-muted">plays to the end</span>
-                          : p.items.length > 1
-                            ? <label className="scr-seconds"><input type="number" min="3" max="3600" value={it.seconds} onChange={e => { const v = e.target.value; editPlaylist(p.id, pl => ({ ...pl, items: pl.items.map(x => (x.id === it.id ? { ...x, seconds: v } : x)) })); }} /> sec</label>
-                            : <span className="scr-muted">stays on screen</span>}
+                          : <label className="scr-seconds"><input type="number" min="3" max="3600" value={it.seconds} onChange={e => { const v = e.target.value; editPlaylist(p.id, pl => ({ ...pl, items: pl.items.map(x => (x.id === it.id ? { ...x, seconds: v } : x)) })); }} /> sec</label>}
                         <span className="scr-item-btns">
                           <button type="button" className="scr-icon" disabled={i === 0} onClick={() => moveItem(p, i, -1)} title="Move up">↑</button>
                           <button type="button" className="scr-icon" disabled={i === p.items.length - 1} onClick={() => moveItem(p, i, 1)} title="Move down">↓</button>
@@ -608,7 +750,7 @@ export function ScreensSetupTab({ token }) {
                     );
                   })}
                 </ol>
-              ) : <p className="scr-muted">Empty. Add something below.</p>}
+              ) : <p className="scr-muted">Empty. Add pictures or videos below.</p>}
               {config.media.length > 0 && (
                 <select className="scr-input" value="" onChange={e => {
                   const mediaId = e.target.value;
@@ -622,79 +764,9 @@ export function ScreensSetupTab({ token }) {
             </div>
           );
         })}
-        <button type="button" className="scr-btn" onClick={addPlaylist}>+ New playlist</button>
-      </div>
-
-      {/* Rules */}
-      <div className="setup-sql-card">
-        <p className="chart-title">What plays where</p>
-        <p className="step-body">Each rule sends a playlist to the Menu TV, the Ads TV, or both, at a set of stores. When more than one rule fits a screen: a rule with dates (a promo) wins, then the most specific place (one store's own choice or chosen stores, then a DL's stores, then a store group, then all stores), then a rule for that one screen over "both", then the newest. A screen with no rule stays black.</p>
-        {!config.playlists.length && <p className="scr-muted">Make a playlist first.</p>}
-        {generalRules.map(r => {
-          const active = (!r.start || todayISO() >= r.start) && (!r.end || todayISO() <= r.end);
-          return (
-            <div key={r.id} className={`scr-rule ${active ? '' : 'scr-rule--off'}`}>
-              <div className="scr-row">
-                <label className="scr-field">Play
-                  <select className="scr-input" value={r.playlistId} onChange={e => editRule(r.id, { playlistId: e.target.value }, 0)}>
-                    {config.playlists.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                  </select>
-                </label>
-                <label className="scr-field">On
-                  <select className="scr-input" value={r.tv} onChange={e => editRule(r.id, { tv: Number(e.target.value) }, 0)}>
-                    {SCREEN_KINDS.map(k => <option key={k.tv} value={k.tv}>{k.icon} {k.label}</option>)}
-                    <option value={0}>Both screens</option>
-                  </select>
-                </label>
-                <label className="scr-field">At
-                  <select className="scr-input" value={r.where} onChange={e => editRule(r.id, { where: e.target.value }, 0)}>
-                    <option value="all">All stores</option>
-                    <option value="group">A store group</option>
-                    <option value="dl">One DL's stores</option>
-                    <option value="stores">Stores I pick</option>
-                  </select>
-                </label>
-                {r.where === 'group' && (
-                  <label className="scr-field">Group
-                    <select className="scr-input" value={r.groupId || ''} onChange={e => editRule(r.id, { groupId: e.target.value }, 0)}>
-                      <option value="">{(config.groups || []).length ? 'Pick a group…' : 'Make a group first (above)'}</option>
-                      {(config.groups || []).map(g => <option key={g.id} value={g.id}>{g.name} ({g.stores.length})</option>)}
-                    </select>
-                  </label>
-                )}
-                {r.where === 'dl' && (
-                  <label className="scr-field">DL
-                    <select className="scr-input" value={r.dl} onChange={e => editRule(r.id, { dl: e.target.value }, 0)}>
-                      <option value="">Pick a DL…</option>
-                      {leaders.map(n => <option key={n} value={n}>{n}</option>)}
-                    </select>
-                  </label>
-                )}
-                <label className="scr-field">From
-                  <input type="date" className="scr-input" value={r.start} onChange={e => editRule(r.id, { start: e.target.value }, 0)} />
-                </label>
-                <label className="scr-field">To
-                  <input type="date" className="scr-input" value={r.end} onChange={e => editRule(r.id, { end: e.target.value }, 0)} />
-                </label>
-                <button type="button" className="scr-link scr-link--danger" onClick={() => deleteRule(r)}>Remove</button>
-              </div>
-              {r.where === 'stores' && <StorePicker selected={r.stores || []} onChange={list => editRule(r.id, { stores: list }, 0)} groups={config.groups} />}
-              <p className="scr-muted">{describeRule(r, groupById)}{active ? '' : ' · not active today'}</p>
-            </div>
-          );
-        })}
-        {config.playlists.length > 0 && <button type="button" className="scr-btn" onClick={addRule}>+ Add rule</button>}
-        {storeChoices.length > 0 && (
-          <div className="scr-choices">
-            <p className="scr-field-title">Set for one store only (from the board)</p>
-            {storeChoices.map(r => (
-              <div key={r.id} className="scr-choice">
-                <span>{storeName(r.stores[0])} · {kindOf(r.tv)?.icon} {screenLabel(r.tv)} → <strong>{playlistById[r.playlistId]?.name}</strong></span>
-                <button type="button" className="scr-link" onClick={() => chooseForStore(r.stores[0], r.tv, NORMAL)}>Back to the rules</button>
-              </div>
-            ))}
-          </div>
-        )}
+        {!adPlaylists.length && <p className="scr-muted">No ad playlists yet.</p>}
+        <button type="button" className="scr-btn" onClick={() => addPlaylist('ads')}>+ New ad playlist</button>
+        {renderRules('ads')}
       </div>
 
       {/* Set up a Pi */}
@@ -742,8 +814,8 @@ export function signageContext(data) {
   const groupById = {};
   (cfg.groups || []).forEach(g => { groupById[g.id] = g; });
   const lines = ['TV SCREENS (in-store Raspberry Pi TVs, managed in Setup → TV Screens). Each store can have a Menu TV, an Ads TV, or both:'];
-  lines.push(`${cfg.media.length} files uploaded, ${cfg.playlists.length} playlists.`);
-  cfg.playlists.forEach(p => lines.push(`- Playlist "${p.name}": ${p.items.length} item(s)`));
+  lines.push(`${cfg.media.length} files uploaded. The Menu TV always shows one menu board; the Ads TV cycles through an ad playlist.`);
+  cfg.playlists.forEach(p => lines.push(inferKind(p, cfg.rules) === 'menu' ? `- Menu board "${p.name}" (one picture, Menu TVs)` : `- Ad playlist "${p.name}": ${p.items.length} item(s) taking turns (Ads TVs)`));
   if ((cfg.groups || []).length) {
     lines.push('Store groups:');
     cfg.groups.forEach(g => lines.push(`- ${g.name}: ${g.stores.map(storeName).join(', ') || 'no stores'}`));

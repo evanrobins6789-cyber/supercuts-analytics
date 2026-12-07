@@ -2368,6 +2368,14 @@ body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 
 .scr-group-list { margin: 2px 0 0; line-height: 1.5; }
 .scr-choices { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
 .scr-field-title { font-size: 12px; font-weight: 700; color: var(--navy); margin: 0 0 6px; }
+/* Menu boards vs ad playlists (2026-12-07) */
+.scr-menu-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin: 10px 0; }
+.scr-menu-card { border: 1px solid var(--line); border-radius: 10px; padding: 8px; background: var(--paper); display: flex; flex-direction: column; gap: 6px; }
+.scr-menu-card .scr-input { width: 100%; box-sizing: border-box; }
+.scr-menu-card .scr-input--name { min-width: 0; }
+.scr-menu-links { display: flex; justify-content: space-between; gap: 8px; }
+.scr-rules { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.scr-item-num { width: 20px; text-align: center; font-size: 12px; font-weight: 700; color: var(--ink-soft); flex: none; }
 .scr-choice { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px; color: var(--navy); padding: 5px 0; border-bottom: 1px dashed var(--line); }
 @media (max-width: 640px) {
   .scr-item { flex-wrap: wrap; }
