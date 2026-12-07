@@ -7,7 +7,8 @@
 <title>Screen</title>
 <!--
   TV screen player (2026-12-04). Each in-store TV's Raspberry Pi opens
-  /screen.html?store=CODE&tv=N full-screen (public/pi-setup.sh sets that up).
+  /screen.html?store=CODE&screen=menu|ads full-screen (public/pi-setup.sh sets
+  that up; a store has a Menu TV, an Ads TV, or both; older Pis use tv=1 = Menu).
   Options: &rotate=90|270 for a TV mounted sideways; &manifest=URL&preview=1
   is how Setup → TV Screens previews a TV without checking in as it.
 
@@ -40,7 +41,10 @@
   'use strict';
   var params = new URLSearchParams(location.search);
   var STORE = (params.get('store') || '').trim();
-  var TV = parseInt(params.get('tv') || '1', 10) || 1;
+  // screen=menu|ads (2026-12-06). A Pi set up earlier has tv=1 = the Menu TV.
+  var SCREEN = (params.get('screen') || '').toLowerCase();
+  var TV = SCREEN === 'ads' ? 2 : SCREEN === 'menu' ? 1 : (parseInt(params.get('tv') || '1', 10) || 1);
+  var LABEL = TV === 2 ? 'Ads TV' : TV === 1 ? 'Menu TV' : 'TV ' + TV;
   var PREVIEW = params.get('preview') === '1';
   var ROTATE = params.get('rotate');
   var MANIFEST_POLL_MS = 60 * 1000;
@@ -53,7 +57,7 @@
   var badge = document.getElementById('badge');
   var layers = [document.getElementById('a'), document.getElementById('b')];
   if (ROTATE === '90' || ROTATE === '270') stage.className = 'rot' + ROTATE;
-  if (PREVIEW) { badge.style.display = 'block'; badge.textContent = 'Preview · store ' + STORE + ' · TV ' + TV; document.body.style.cursor = 'default'; }
+  if (PREVIEW) { badge.style.display = 'block'; badge.textContent = 'Preview · store ' + STORE + ' · ' + LABEL; document.body.style.cursor = 'default'; }
 
   function setNote(text) { note.textContent = text || ''; }
   function today() {
@@ -194,7 +198,7 @@
     if (applying || !manifest) return Promise.resolve();
     var rule = pickRule(manifest.rules, manifest.playlists || {}, STORE, TV, today());
     if (!rule) {
-      if (playing.key !== 'none') { stopPlayback('Store ' + STORE + ' · TV ' + TV + ' · nothing is set to show here yet'); playing.key = 'none'; }
+      if (playing.key !== 'none') { stopPlayback('Store ' + STORE + ' · ' + LABEL + ' · nothing is set to show here yet'); playing.key = 'none'; }
       return Promise.resolve();
     }
     var playlist = manifest.playlists[rule.playlistId];

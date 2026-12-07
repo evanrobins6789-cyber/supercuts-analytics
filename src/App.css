@@ -2338,9 +2338,42 @@ body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 
 .scr-command { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
 .scr-command code { flex: 1; min-width: 0; background: var(--navy); color: #fff; padding: 10px 12px; border-radius: 8px; font: 13px 'IBM Plex Mono', monospace; word-break: break-all; }
 .scr-command .scr-btn { margin-top: 0; }
+/* Store board (2026-12-06): one row per store, Menu TV + Ads TV side by side */
+.scr-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 10px 0 6px; }
+.scr-tile { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--paper); display: flex; flex-direction: column; gap: 2px; }
+.scr-tile-num { font-size: 22px; font-weight: 700; color: var(--navy); font-variant-numeric: tabular-nums; }
+.scr-tile-num small { font-size: 13px; font-weight: 600; color: var(--ink-soft); }
+.scr-tile-label { font-size: 12px; color: var(--ink-soft); }
+.scr-tile--warn { border-color: var(--red); }
+.scr-tile--warn .scr-tile-num { color: var(--red); }
+.scr-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--navy); align-self: center; }
+.scr-board { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.scr-board-row { display: grid; grid-template-columns: minmax(140px, 0.7fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: stretch; border: 1px solid var(--line); border-radius: 10px; padding: 8px; background: var(--paper); }
+.scr-board-store { display: flex; flex-direction: column; justify-content: center; gap: 2px; color: var(--navy); font-size: 14px; padding-left: 4px; }
+.scr-cell { border: 1px solid var(--line); border-radius: 8px; background: #fff; padding: 8px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.scr-cell--nopi { background: transparent; border-style: dashed; }
+.scr-cell-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; }
+.scr-cell-kind { font-size: 12px; font-weight: 700; color: var(--navy); text-transform: uppercase; letter-spacing: 0.03em; }
+.scr-status { font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.scr-status--on { color: var(--green); }
+.scr-status--off { color: var(--red); }
+.scr-status--none { color: var(--ink-soft); font-weight: 500; }
+.scr-cell-now { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.scr-cell-now--empty { font-size: 12.5px; color: var(--ink-soft); font-style: italic; min-height: 40px; }
+.scr-cell--nopi .scr-cell-now:not(.scr-cell-now--empty) { opacity: 0.7; }
+.scr-cell-text { min-width: 0; }
+.scr-cell-playlist { font-size: 13.5px; font-weight: 700; color: var(--navy); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scr-cell-foot { display: flex; align-items: center; gap: 8px; }
+.scr-cell-select { flex: 1; min-width: 0; font-size: 12px; padding: 4px 6px; }
+.scr-group-list { margin: 2px 0 0; line-height: 1.5; }
+.scr-choices { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+.scr-field-title { font-size: 12px; font-weight: 700; color: var(--navy); margin: 0 0 6px; }
+.scr-choice { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px; color: var(--navy); padding: 5px 0; border-bottom: 1px dashed var(--line); }
 @media (max-width: 640px) {
-  .scr-table th:nth-child(4), .scr-table td:nth-child(4) { display: none; }
   .scr-item { flex-wrap: wrap; }
+  .scr-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .scr-board-row { grid-template-columns: 1fr; }
+  .scr-cell-select { font-size: 16px; }
 }
 
 /* ─── Setup tab: grouped nav + Start here cards (2026-12-04) ─────────── */

@@ -1,6 +1,6 @@
 # Handoff — Supercuts Analytics
 
-## Where things stand (updated 2026-12-05)
+## Where things stand (updated 2026-12-07)
 
 ### iPhone app → App Store (unlisted): SUBMITTED, waiting on Apple (2026-12-03)
 
@@ -63,10 +63,15 @@
 - Upload the manager list (Setup → Employee Access → Make managers from a list) on the live site.
 - Maintenance Request: make the Sheet, deploy the script, add the 2 env vars.
 - Older: Tips(1).xlsx, "Sammy Allen" alias and ~27 POS-name links, leadership roll-up "New version" deploy.
-- TV Screens (12-04): buy one Pi kit and set up one TV first (Setup → TV Screens has the steps); report anything the Pi does differently from the steps.
+- TV Screens: first Pi is set up and working (12-06). After the 12-07 rework, if that Pi is on the store's **ads** TV, re-run its setup command with `ads` (as the old "TV 1" it counts as the Menu TV). Click "Make state groups" and check the lists.
 - Not built, need answers first: DL-group rankings, inventory ordering, open shifts.
 
 ### Everything else, newest first
+
+**TV Screens reworked: store board, store groups, Menu TV vs Ads TV (2026-12-07).** User: got the first Pi set up and working; wants a clear view of what each store shows, store groups by state, and two kinds of Pi (one on the menu TV, one on the ads TV; a store has one or both). **TV numbers 1–9 are gone**: `SCREEN_KINDS` in `src/signageRules.js` = tv 1 **Menu TV**, tv 2 **Ads TV** (rule `tv` 0 = both). The Pi URL is now `screen.html?store=CODE&screen=menu|ads`. A Pi set up earlier with `tv=1` = the Menu TV, so the user's working Pi needs nothing **if it's on the menu TV**; if it's the ads TV, re-run setup with `ads`. `pi-setup.sh STORE menu|ads [ROTATE]` (1/2 still accepted; hostname `sc-STORE-menu`). `screens-seen` accepts tv 1–2 only.
+- **Store groups**: `config.groups` [{id, name, stores}], rule `where: 'group'` + `groupId`. Priority is now stores (4) > DL (3) > group (2) > all (1). Only relative levels matter, so the player's `pickRule` copy is unchanged. "Make state groups (PA / NJ / DE)" pre-fills from `storeState` (payTracker.js lists: 7 NJ, 6 DE, rest PA) and skips a group name that already exists. The NJ acquisition stores aren't in `storeDirectory` yet, so add them to the group by hand once they are.
+- **Editor** (`src/signage.js`) now opens on **"What each store is showing"**: tiles (stores with a Pi, Menu/Ads online, need a look), search, a filter (All / a group / a DL), and "Only stores with a Pi" (on by default once any Pi has checked in). Each store row has a Menu TV cell and an Ads TV cell: Pi online/offline/"No Pi", the playlist + thumbnail, why ("From rule: Group: Delaware", "Set for this store only", promo dates), Preview, and a dropdown: "Follow the rules (X)" or "This store only: <playlist>". That dropdown writes a single-store undated rule (`isStoreChoice`), with createdAt reset on each change so it beats an older multi-store rule; dated promos still win over it. Those choices are listed under the rules as "Set for one store only" with "Back to the rules". The "What's on a TV right now?" and "Your TVs" cards were folded into the board. Playlists show "Playing on N TVs now". Tilly's `signageContext` names groups and Menu/Ads per store.
+- Verified: clean build; a temp jest test (deleted) of cleanConfig/manifest/pickRule with groups + menu/ads, and the rendered tab with mocked API (board rows, statuses, sources, choosing a store-only playlist saves the right rule, state groups 47 PA / 7 NJ / 6 DE); headless-Chrome screenshots with the built CSS at desktop and phone width. **Not verified**: the live site, a real Pi on `screen=ads`, a real save to Supabase with groups.
 
 **Worksheets follow-ups (2026-12-05, later).** (1) "Salon Leader Visit Worksheet" renamed **Manager Follow Up** (title only; the id `salon-leader-worksheet` and saved data are unchanged). (2) The **Shear Check is also a card in Worksheets → Salon Visit**: it renders the same `ShearCheckTab` with `embedded` (same `salon_checks` data, same draft in localStorage). The Shear Check tab itself is unchanged. (3) **Overview store snapshot** (tap a store) has a "Start a visit for <store>" bar (owner + DLs, `onStartVisit`) with Shear Check / Salon Visit Report / Manager Follow Up buttons. `startVisit` in App.js sets `visitStart` { tab, template, code } and switches tabs. Shear Check opens on the Shear Check tab; the two sheets open on Worksheets, with the store picked and auto-filled. If this browser has an unfinished one for a different store, it asks first (OK = clear it, including its uploaded Shear Check photos; Cancel = open the unfinished one). `visitStart` clears when you leave that tab. Verified: clean build; a temp jest test (deleted) of the rename, the Shear Check card, starting with a store, and draft keep/replace. **The snapshot buttons and the App-side `startVisit` weren't exercised in a test or browser** (they live in App.js); click one of each on the live site.
 

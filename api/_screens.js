@@ -3,7 +3,8 @@
 //
 // In-store TV screens / menu boards (2026-12-04), our own replacement for
 // Skykit. Each TV has a Raspberry Pi running Chromium full-screen on
-// public/screen.html?store=CODE&tv=N (set up once with public/pi-setup.sh).
+// public/screen.html?store=CODE&screen=menu|ads (set up once with
+// public/pi-setup.sh). A store has a Menu TV (tv 1), an Ads TV (tv 2), or both.
 // Content is never on the Pi's SD card: the owner uploads pictures/videos in
 // Setup → TV Screens, and the Pis pick changes up on their own.
 //
@@ -28,7 +29,7 @@
 import { createServiceClient, requireSession } from '../src/serverAuth.js';
 import { STORE_CODE_TO_NAME } from '../src/storeDirectory.js';
 import { LEADER_ROSTER_SECTIONS } from '../src/leaderRoster.js';
-import { buildManifest, cleanConfig, SIGNAGE_BUCKET, MANIFEST_PATH } from '../src/signageRules.js';
+import { buildManifest, cleanConfig, SIGNAGE_BUCKET, MANIFEST_PATH, MAX_TVS } from '../src/signageRules.js';
 
 const CONFIG_KEY = 'signage_config';
 const SEEN_PREFIX = 'signage_seen_';
@@ -75,7 +76,7 @@ async function handleSeen(supabase, req, res) {
   const code = String(store || '').trim();
   const tvNum = Number(tv);
   if (!STORE_CODE_TO_NAME[code]) { res.status(400).json({ error: `Unknown store code "${code}".` }); return; }
-  if (!Number.isInteger(tvNum) || tvNum < 1 || tvNum > 9) { res.status(400).json({ error: 'TV number must be 1–9.' }); return; }
+  if (!Number.isInteger(tvNum) || tvNum < 1 || tvNum > MAX_TVS) { res.status(400).json({ error: 'Screen must be menu (1) or ads (2).' }); return; }
   await ensureBucket(supabase);
   const payload = {
     store: code,

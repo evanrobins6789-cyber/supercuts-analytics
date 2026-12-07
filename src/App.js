@@ -10511,7 +10511,7 @@ const SETUP_GROUPS = [
   ] },
   { label: 'Stores & Staff Screens', icon: '🏪', sections: [
     { key: 'homepage', label: 'Homepage', desc: 'Post News and Events to the Homepage.' },
-    { key: 'screens', label: 'TV Screens', desc: 'Pictures, videos and playlists for the store TVs (Raspberry Pi).' },
+    { key: 'screens', label: 'TV Screens', desc: "What every store's Menu TV and Ads TV shows (Raspberry Pi): store groups, playlists, setup." },
     { key: 'maintenance', label: 'Maintenance', desc: 'Connect maintenance requests to the Google Sheet.' },
     { key: 'leases', label: 'Leases', desc: 'Clear lease data (needs its own password).' },
   ] },
