@@ -54,6 +54,13 @@ flock -n 9 || exit 0
 source "$HOME/signage/screen.conf"
 BROWSER="$(command -v chromium || command -v chromium-browser)"
 PROFILE="$HOME/.config/signage-chromium"
+# After a boot, wait up to 2 minutes for the Wi-Fi so Chromium doesn't open on
+# a "no internet" page. With no internet at all it opens anyway: the page has
+# a saved copy (screen-sw.js) and plays the content it already downloaded.
+for i in $(seq 1 40); do
+  curl -s -o /dev/null --max-time 3 "$URL" && break
+  sleep 3
+done
 while true; do
   # After a power cut, don't show "Chromium didn't shut down correctly".
   if [ -f "$PROFILE/Default/Preferences" ]; then

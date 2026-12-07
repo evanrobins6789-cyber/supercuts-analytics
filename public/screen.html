@@ -274,6 +274,9 @@
     setTimeout(function () { location.reload(); }, next - now);
   }
 
+  // Keep a saved copy of this page so a reboot with no internet still opens it (screen-sw.js).
+  if (!PREVIEW && 'serviceWorker' in navigator) navigator.serviceWorker.register('/screen-sw.js', { scope: '/screen' }).catch(function () {});
+
   if (!STORE) { setNote('This screen has no store code. Open /screen.html?store=CODE&tv=1'); return; }
   if (lastManifest) apply(lastManifest);
   checkIn().then(pollManifest);
