@@ -559,7 +559,8 @@
 
 .manager-tag { font-size: 10px; font-weight: 700; color: var(--red); letter-spacing: 0.03em; }
 .focus-tag { font-size: 10px; font-weight: 700; color: var(--gold); letter-spacing: 0.03em; white-space: nowrap; }
-.hundred-tag { font-size: 10px; font-weight: 700; color: #2E7D5B; letter-spacing: 0.03em; white-space: nowrap; }
+/* 60 DAY STYLIST pill (was 100 DAY, plain text) */
+.hundred-tag { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: #E3F3EA; border: 1px solid #9FD0B4; font-size: 10px; font-weight: 700; color: #1F6B47; letter-spacing: 0.03em; white-space: nowrap; vertical-align: middle; line-height: 1.5; }
 .rep-section { margin-top: 18px; display: flex; flex-direction: column; gap: 10px; }
 .rep-reviews { display: flex; flex-direction: column; gap: 8px; }
 .rep-review { background: var(--card); border-radius: 10px; padding: 10px 12px; box-shadow: var(--shadow); }
@@ -2569,3 +2570,12 @@ button.rv-kpi:hover { border-color: var(--navy-2); }
 /* Shear Check + Worksheets: one Submit button (saves + emails Leadership, DL, manager), 2026-12-10 */
 .sc-btn-save.sc-btn-submit { background: var(--navy); color: #fff; border-color: var(--navy); min-width: 150px; font-size: 1.02rem; }
 .sc-btn-save.sc-btn-submit:disabled { opacity: .5; }
+
+/* Employees tab → 60 Day Stylists: HSA status + no-HSA highlight (2026-12-10) */
+.ledger-table tr.sixty-no-hsa td { background: #FDECEC; }
+.ledger-table tr.sixty-no-hsa td.ledger-name-col { box-shadow: inset 4px 0 0 #C23B3B; }
+.sixty-hsa { font-size: 12px; font-weight: 600; white-space: nowrap; }
+.sixty-hsa--done { color: #1F6B47; }
+.sixty-hsa--signed { color: #1F5FA8; }
+.sixty-hsa--none { color: #B42323; font-weight: 700; }
+.sixty-hsa-note { margin: 6px 0 10px; padding: 8px 12px; border-radius: 8px; background: #FDECEC; border: 1px solid #F1B5B5; color: #8A1C1C; font-size: 13px; font-weight: 600; }

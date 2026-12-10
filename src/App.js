@@ -744,7 +744,7 @@ function Leaderboard({ rows, metric, formatter, title, count = 8, order = 'desc'
           <div className={`rank-badge ${medalClass(i)}`}>{i + 1}</div>
           <div className="leaderboard-body">
             <div className="leaderboard-row-head">
-              <span className="leaderboard-name">{s.name}</span>
+              <span className="leaderboard-name">{s.name}<HundredDayTag name={String(s.name).split(' · ')[0]} /></span>
               <span className="leaderboard-value">{formatter(s[metric], s)}</span>
             </div>
             <div className="leaderboard-bar-track">
@@ -2587,7 +2587,7 @@ function EmployeePicker({ rows, value, onChange, dark = false }) {
             return (
               <button type="button" key={r.name + r.code} className={`employee-picker-option ${selected?.name === r.name ? 'employee-picker-option--on' : ''}`} onClick={() => pick(r.name)}>
                 <span className="employee-picker-who">
-                  <span className="employee-picker-name">{r.name}{isFocus(r.name) ? ' ★ Focus' : ''}</span>
+                  <span className="employee-picker-name">{r.name}{isFocus(r.name) ? ' ★ Focus' : ''}<HundredDayTag name={r.name} /></span>
                   <span className="employee-picker-store">{r.store}</span>
                 </span>
                 <span className={`employee-picker-tsth ${bonusing ? 'employee-picker-tsth--bonus' : 'employee-picker-tsth--none'}`} aria-label={`TSTH $${r.tsth.toFixed(2)}, ${bonusing ? 'bonusing' : 'not bonusing'}`}>${r.tsth.toFixed(2)}</span>
@@ -4179,7 +4179,7 @@ function StoreSnapshot({ onStartVisit = null, s, start, end, ly, history, weekly
                 <thead><tr><th>Stylist</th><th>Hours</th><th>Sales</th><th>TSTH here</th><th>To bonus / bonus per hr</th><th>Bonus so far</th><th>Status</th></tr></thead>
                 <tbody>{team.people.map(p => (
                   <tr key={p.name}>
-                    <td>{p.name}</td>
+                    <td>{p.name}<FocusTag name={p.name} /></td>
                     <td>{fmtNum(p.hours, 1)}</td>
                     <td>{fmt$(p.sales)}</td>
                     <td className={tsthClass(p.tsth)}>{fmtRate(p.tsth)}</td>
@@ -4661,10 +4661,31 @@ const useIsFocusStylist = () => {
   const names = React.useContext(FocusNamesContext);
   return name => names.has(normalizePersonName(name));
 };
-// "100 DAY STYLIST" (2026-11-20, user): anyone who started with us under 100
-// days ago, from the employee start-date list (employee_start_dates, the
-// Master Employee Metrics upload). Matched by name like the focus tag.
-const HUNDRED_DAYS = 100;
+// "60 DAY STYLIST" (was 100 days, 2026-11-20; 60 since 2026-12-10, user):
+// anyone who started with us in the last 60 days (day 1–60), from the
+// employee start-date list (employee_start_dates). Matched by name like the
+// focus tag. The Employees tab's "60 Day Stylists" view uses the same window.
+const NEW_STYLIST_DAYS = 60;
+const isNewStylistDays = days => days >= 0 && days < NEW_STYLIST_DAYS;
+// HSA status per person (normalized name): 'done' = signed up for an HSA
+// class that has already happened, 'signed' = signed up for one coming up,
+// missing = neither. "HSA" = class type HSA / HSA Cert (classCategory 'hsa').
+function hsaStatusByName(events, hsaSignups) {
+  const today = new Date().toISOString().slice(0, 10);
+  const classes = new Map((events || []).filter(ev => classCategory(ev)?.key === 'hsa').map(ev => [ev.id, ev]));
+  const out = new Map();
+  (hsaSignups || []).forEach(sg => {
+    const cls = classes.get(sg.classId);
+    if (!cls || !sg.name) return;
+    const done = (cls.endDate || cls.date) < today;
+    const key = normalizePersonName(sg.name);
+    const prev = out.get(key);
+    const next = { status: done ? 'done' : 'signed', date: cls.date, type: cls.eventType };
+    // Keep 'done' over 'signed'; among the same kind keep the latest class.
+    if (!prev || (next.status === 'done' && prev.status !== 'done') || (next.status === prev.status && next.date > prev.date)) out.set(key, next);
+  });
+  return out;
+}
 const HundredDayContext = React.createContext(new Map());
 const hundredDayStarts = roster => {
   const m = new Map();
@@ -4676,10 +4697,10 @@ function HundredDayTag({ name }) {
   const t = starts.get(normalizePersonName(name));
   if (t == null) return null;
   const days = Math.floor((Date.now() - t) / DAY_MS);
-  return days >= 0 && days < HUNDRED_DAYS ? <span className="hundred-tag" title={`Started ${new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}: day ${days + 1} of ${HUNDRED_DAYS}`}> 100 DAY STYLIST</span> : null;
+  return isNewStylistDays(days) ? <span className="hundred-tag" title={`Started ${new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}: day ${days + 1} of ${NEW_STYLIST_DAYS}`}>60 DAY STYLIST</span> : null;
 }
 // The tag itself, the Focus Stylist version of MANAGER. Also carries the
-// 100 Day Stylist tag, so it shows everywhere the focus tag can.
+// 60 Day Stylist tag, so it shows everywhere the focus tag can.
 function FocusTag({ name }) {
   const isFocus = useIsFocusStylist();
   return <>{isFocus(name) ? <span className="focus-tag"> FOCUS STYLIST</span> : null}<HundredDayTag name={name} /></>;
@@ -4860,7 +4881,7 @@ function FocusStylistTab({ focusStylists, history, weeklyHistory, onSaveFocus, i
                 <tbody>
                   {g.rows.map(r => (
                     <tr key={`${r.code}-${r.entryKey}`}>
-                      <td className="ledger-name-col">{r.name}</td>
+                      <td className="ledger-name-col">{r.name}<HundredDayTag name={r.name} /></td>
                       <td className="ledger-text-col">{r.storeName}</td>
                       <td>{fmtRate(r.tsthGoal)}</td>
                       <td>{prevCell(r.prev?.tsth, fmtRate)}</td>
@@ -4951,8 +4972,9 @@ function EmployeeTable({ rows, showStoreCol = true, footer = null, footerLabel =
   );
 }
 
-function EmployeesTab({ report, history, weeklyHistory, dateRange, onDateRangeChange, query, onQuery, managers, employeeRoster, fallbackEmployeesByStore }) {
+function EmployeesTab({ report, history, weeklyHistory, dateRange, onDateRangeChange, query, onQuery, managers, employeeRoster, fallbackEmployeesByStore, events, hsaSignups }) {
   const [sortBy, setSortBy] = useState('sales');
+  const [noHsaOnly, setNoHsaOnly] = useState(false);
   const [newHireSortBy, setNewHireSortBy] = useState('daysAgo');
   const [showingNewHires, setShowingNewHires] = useState(false);
   const [focused, setFocused] = useState(null);
@@ -4991,20 +5013,27 @@ function EmployeesTab({ report, history, weeklyHistory, dateRange, onDateRangeCh
   const sorted = useMemo(() => sortByMetric(filtered, sortBy, 'desc'), [filtered, sortBy]);
   const activeMetric = EMPLOYEE_METRICS.find(m => m.key === sortBy);
 
-  // "New Hires (last 60 days)" — folded in from the old standalone 60 Day
+  // "60 Day Stylists" (was "New Hires (last 60 days)") — folded in from the old standalone 60 Day
   // Employee tab as just another sort option, since it's really the same
   // employee list narrowed to a different question ("who's new" instead of
   // "who's ranked how"), not a fundamentally different view.
-  const newHireRows = useMemo(() => buildNewHireRows(report, employeeRoster, fallbackEmployeesByStore), [report, employeeRoster, fallbackEmployeesByStore]);
+  // Each 60 Day Stylist's HSA class status; no class done or signed up for =
+  // highlighted (2026-12-10, user).
+  const newHireRows = useMemo(() => {
+    const hsa = hsaStatusByName(events, hsaSignups);
+    return buildNewHireRows(report, employeeRoster, fallbackEmployeesByStore).map(r => ({ ...r, hsa: hsa.get(normalizePersonName(r.name)) || null }));
+  }, [report, employeeRoster, fallbackEmployeesByStore, events, hsaSignups]);
+  const noHsaCount = newHireRows.filter(r => !r.hsa).length;
   const newHireFiltered = useMemo(() => {
-    if (!query.trim()) return newHireRows;
+    const base = noHsaOnly ? newHireRows.filter(r => !r.hsa) : newHireRows;
+    if (!query.trim()) return base;
     const q = query.trim().toLowerCase();
-    return newHireRows.filter(r =>
+    return base.filter(r =>
       r.name.toLowerCase().includes(q) ||
       (r.store || '').toLowerCase().includes(q) ||
       (r.dl || '').toLowerCase().includes(q)
     );
-  }, [newHireRows, query]);
+  }, [newHireRows, query, noHsaOnly]);
   const newHireSorted = useMemo(() => {
     if (newHireSortBy === 'daysAgo') return [...newHireFiltered].sort((a, b) => a.daysAgo - b.daysAgo);
     return sortByMetric(newHireFiltered, newHireSortBy, newHireSortBy === 'name' || newHireSortBy === 'store' ? 'asc' : 'desc');
@@ -5019,7 +5048,7 @@ function EmployeesTab({ report, history, weeklyHistory, dateRange, onDateRangeCh
       <div className="ledger-head-row">
         <p className="section-label">
           {showingNewHires
-            ? `${newHireFiltered.length} employee${newHireFiltered.length !== 1 ? 's' : ''} hired in the last 60 days`
+            ? `${newHireFiltered.length} 60 Day Stylist${newHireFiltered.length !== 1 ? 's' : ''} (started in the last 60 days)${noHsaOnly ? ' with no HSA class' : ''}`
             : `${filtered.length} of ${allEmployees.length} employees`}
         </p>
         {!showingNewHires && (
@@ -5039,8 +5068,13 @@ function EmployeesTab({ report, history, weeklyHistory, dateRange, onDateRangeCh
             className={`view-toggle-btn ${showingNewHires ? 'active' : ''}`}
             onClick={() => setShowingNewHires(v => !v)}
           >
-            {showingNewHires ? '✓ ' : ''}New Hires (last 60 days)
+            {showingNewHires ? '✓ ' : ''}60 Day Stylists
           </button>
+          {showingNewHires && employeeRoster && (
+            <button type="button" className={`view-toggle-btn ${noHsaOnly ? 'active' : ''}`} onClick={() => setNoHsaOnly(v => !v)}>
+              {noHsaOnly ? '✓ ' : ''}No HSA class ({noHsaCount})
+            </button>
+          )}
         </div>
       </div>
 
@@ -5048,28 +5082,35 @@ function EmployeesTab({ report, history, weeklyHistory, dateRange, onDateRangeCh
         !employeeRoster ? (
           <div className="empty-state">
             <p className="empty-title">No employee start-date file uploaded</p>
-            <p>Go to the Setup tab's Upload section and add the "Employee Start Dates" file to see who's new.</p>
+            <p>Go to Setup → Historical Import (or Upload) and add the "Employee Start Dates" file to see your 60 Day Stylists.</p>
           </div>
         ) : (
           <>
+            {noHsaCount > 0 && (
+              <p className="sixty-hsa-note">⚠ {noHsaCount} of {newHireRows.length} 60 Day Stylist{newHireRows.length !== 1 ? 's have' : ' has'} not done or signed up for an HSA class. They're highlighted below.</p>
+            )}
             <div className="ledger-scroll">
               <table className="ledger-table">
                 <thead>
                   <tr>
                     <th className="ledger-name-col">Employee</th>
-                    <th>Start Date</th><th>Days</th>
+                    <th className="ledger-text-col">HSA class</th>
+                    <th>Start Date</th><th>Day</th>
                     <th className="ledger-store-col">Store</th><th className="ledger-store-col">DL</th>
                     <th>Sales</th><th>Color Sales</th><th>Retail</th><th>CPC</th><th>RPC</th><th>TSTH</th><th>Hours</th>
                   </tr>
                 </thead>
                 <tbody>
                   {newHireSorted.map((r, i) => (
-                    <tr key={`${r.name}-${i}`}>
+                    <tr key={`${r.name}-${i}`} className={r.hsa ? '' : 'sixty-no-hsa'}>
                       <td className="ledger-name-col">
                         {r.name}<FocusTag name={r.name} />
                       </td>
+                      <td className="ledger-text-col">{r.hsa
+                        ? <span className={`sixty-hsa sixty-hsa--${r.hsa.status}`}>{r.hsa.status === 'done' ? '✓ Took' : '📅 Signed up'} · {fmtDateLong(r.hsa.date)}</span>
+                        : <span className="sixty-hsa sixty-hsa--none">Not signed up</span>}</td>
                       <td>{fmtDateLong(r.startDate)}</td>
-                      <td>{r.daysAgo}</td>
+                      <td>{r.daysAgo + 1}</td>
                       <td className="ledger-store-col">{r.store || '—'}</td>
                       <td className="ledger-store-col">{r.dl || '—'}</td>
                       <td>{r.sales != null ? fmt$(r.sales) : '—'}</td>
@@ -5084,7 +5125,7 @@ function EmployeesTab({ report, history, weeklyHistory, dateRange, onDateRangeCh
                 </tbody>
               </table>
             </div>
-            {!newHireSorted.length && <p className="empty-note" style={{ textAlign: 'center' }}>No new hires match "{query}".</p>}
+            {!newHireSorted.length && <p className="empty-note" style={{ textAlign: 'center' }}>{noHsaOnly && !query.trim() ? 'Every 60 Day Stylist has done or signed up for an HSA class.' : `No 60 Day Stylists match "${query}".`}</p>}
             {newHireUnmatchedCount > 0 && (
               <p className="ledger-footnote">
                 ⚠ {newHireUnmatchedCount} of these {newHireUnmatchedCount === 1 ? "person isn't" : "people aren't"} matched in the current Stylist Report yet (no store/sales data) — likely because they haven't had a shift with sales logged, or their name is spelled slightly differently between the two files.
@@ -6171,7 +6212,7 @@ function buildNewHireRows(report, employeeRoster, fallbackEmployeesByStore) {
   (employeeRoster?.employees || []).forEach(e => {
     const start = new Date(e.startDate).getTime();
     const daysAgo = Math.floor((now - start) / DAY_MS);
-    if (daysAgo < 0 || daysAgo > 60) return;
+    if (!isNewStylistDays(daysAgo)) return;
 
     const match = byName.get(normalizeName(e.name));
     let storeName = null, leaderInfo = null, metrics = {};
@@ -9195,7 +9236,7 @@ function LossPreventionTab({ lpData, lpStatus, onImportRegister, onGoToHistoryIm
 }
 const fmtDateShortLp = iso => { const [, m, dd] = iso.split('-').map(Number); return `${MONTH_NAMES[m - 1].slice(0, 3)} ${dd}`; };
 
-function HistoricalImportTab({ history, onImportSalesBatch, onImportAttendanceBatch, onClearHistory, reviews, onImportReviewsBatch, giftCardHistory, onImportGiftCardBatch, tipsHistory, onImportTipsBatch, onImportPayRates, payRatesInfo, onImportAppointmentsBatch = null }) {
+function HistoricalImportTab({ employeeRoster = null, uploadingRoster = false, onRosterFile = null, history, onImportSalesBatch, onImportAttendanceBatch, onClearHistory, reviews, onImportReviewsBatch, giftCardHistory, onImportGiftCardBatch, tipsHistory, onImportTipsBatch, onImportPayRates, payRatesInfo, onImportAppointmentsBatch = null }) {
   const [processingSales, setProcessingSales] = useState(false);
   const [processingAppts, setProcessingAppts] = useState(false);
   const [processingRates, setProcessingRates] = useState(false);
@@ -9347,6 +9388,20 @@ function HistoricalImportTab({ history, onImportSalesBatch, onImportAttendanceBa
             <p className="upload-slot-hint">Select all your Reviews exports at once — one per month is fine, overlapping rows are skipped</p>
           </div>
         </label>
+
+        {onRosterFile && (
+          <label className={`upload-slot history-upload-slot ${uploadingRoster || employeeRoster ? 'upload-slot--filled' : ''}`}>
+            <input
+              type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }}
+              onChange={e => { const f = e.target.files[0]; if (f) onRosterFile(f); e.target.value = ''; }}
+            />
+            <div className="upload-slot-icon">{uploadingRoster ? <span className="spinner small" /> : '🗓️'}</div>
+            <div className="upload-slot-body">
+              <p className="upload-slot-title">Employee Start Dates</p>
+              <p className="upload-slot-hint">The employee name + start date export. Replaces the list on file. Powers the 60 Day Stylist tags.{employeeRoster ? ` On file: ${employeeRoster.fileName} (${employeeRoster.employees.length} employees).` : ''}</p>
+            </div>
+          </label>
+        )}
 
         {onImportGiftCardBatch && (
           <label className={`upload-slot history-upload-slot ${processingGiftCards ? 'upload-slot--filled' : ''}`}>
@@ -10173,13 +10228,15 @@ function buildAIContext(report, fallbackEmployeesByStore, history, weeklyHistory
   // same matching the New Hires sort itself does.
   if (employeeRoster?.employees?.length) {
     lines.push('');
-    lines.push('EMPLOYEE START DATES (from the Employee Start Dates roster — "new hire" flags anyone hired in the last 60 days; Store/DL shown when the name matches someone in the CURRENT period):');
+    lines.push('EMPLOYEE START DATES (from the Employee Start Dates roster — "60 DAY STYLIST" = started in the last 60 days, shown with their HSA class status; the site highlights 60 Day Stylists with no HSA class done or signed up for; Store/DL shown when the name matches someone in the CURRENT period):');
     const now = Date.now();
     const byName = new Map();
     currentAllEmployees.forEach(e => byName.set(normalizeName(e.name), e));
+    const hsaByName = hsaStatusByName(events, hsaSignups);
     employeeRoster.employees.forEach(e => {
       const daysAgo = Math.floor((now - new Date(e.startDate).getTime()) / DAY_MS);
-      const tag = daysAgo >= 0 && daysAgo <= 60 ? ' (new hire)' : '';
+      const hsa = hsaByName.get(normalizePersonName(e.name));
+      const tag = isNewStylistDays(daysAgo) ? ` (60 DAY STYLIST, day ${daysAgo + 1}; HSA: ${hsa ? `${hsa.status === 'done' ? 'took' : 'signed up for'} ${hsa.type} ${hsa.date}` : 'NOT signed up for an HSA class'})` : '';
       const match = byName.get(normalizeName(e.name));
       let storeInfo = '';
       if (match) {
@@ -14289,7 +14346,7 @@ export default function App() {
             )} />
         )}
         {!needsReport && tab === 'Employees' && (report || hasHistoricalData) && (
-          <EmployeesTab report={d.report} history={d.history} weeklyHistory={d.weeklyHistory} dateRange={dateRange} onDateRangeChange={setDateRange} query={queries.Employees} onQuery={v => setQuery('Employees', v)} managers={d.managers} employeeRoster={d.employeeRoster} fallbackEmployeesByStore={d.fallbackEmployeesByStore} />
+          <EmployeesTab report={d.report} history={d.history} weeklyHistory={d.weeklyHistory} dateRange={dateRange} onDateRangeChange={setDateRange} query={queries.Employees} onQuery={v => setQuery('Employees', v)} managers={d.managers} employeeRoster={d.employeeRoster} fallbackEmployeesByStore={d.fallbackEmployeesByStore} events={events} hsaSignups={d.hsaSignups} />
         )}
         {!needsReport && tab === 'Retail' && (report || hasHistoricalData) && (
           <StoreMetricTab
@@ -14396,7 +14453,7 @@ export default function App() {
               onReorderNewsGroup: handleReorderNewsGroup, onSetNewsGroupColor: handleSetNewsGroupColor,
               onImageError: msg => showToast(msg, 'error'),
             }}
-            historyProps={{ history: d.history, onImportSalesBatch: handleImportSalesBatch, onImportAttendanceBatch: handleImportAttendanceBatch, onClearHistory: handleClearHistory, reviews: d.reviews, onImportReviewsBatch: handleImportReviewsBatch, giftCardHistory: d.giftCardHistory, onImportGiftCardBatch: handleImportGiftCardBatch, tipsHistory: d.tipsHistory, onImportTipsBatch: handleImportTipsBatch, onImportPayRates: handleImportPayRates, onImportAppointmentsBatch: u.role === 'owner' && !presenting ? handleUploadAppointments : null, payRatesInfo: { count: d.payRates.length, error: payRatesError, noRate: payTracker?.noRate || [] } }}
+            historyProps={{ employeeRoster: d.employeeRoster, uploadingRoster, onRosterFile: u.role === 'owner' && !presenting ? handleRosterFile : null, history: d.history, onImportSalesBatch: handleImportSalesBatch, onImportAttendanceBatch: handleImportAttendanceBatch, onClearHistory: handleClearHistory, reviews: d.reviews, onImportReviewsBatch: handleImportReviewsBatch, giftCardHistory: d.giftCardHistory, onImportGiftCardBatch: handleImportGiftCardBatch, tipsHistory: d.tipsHistory, onImportTipsBatch: handleImportTipsBatch, onImportPayRates: handleImportPayRates, onImportAppointmentsBatch: u.role === 'owner' && !presenting ? handleUploadAppointments : null, payRatesInfo: { count: d.payRates.length, error: payRatesError, noRate: payTracker?.noRate || [] } }}
             uploadProps={{
               report: d.report, uploading, onFile: handleFile, onClear: handleClearAll,
               employeeRoster: d.employeeRoster, uploadingRoster, onRosterFile: handleRosterFile, onClearRoster: handleClearRoster,
