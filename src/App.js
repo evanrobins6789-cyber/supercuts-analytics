@@ -5067,13 +5067,13 @@ function EmployeesTab({ report, history, weeklyHistory, dateRange, onDateRangeCh
       </button>
       {!showingNewHires && employeeAvg && (
         <div className="emp-avg">
-          <p className="emp-avg-title">Average per employee <span>{employeeAvg.n} employees with hours{query.trim() ? ' (matching the search)' : ''} · rates like TSTH and CPC are weighted by hours/cuts</span></p>
+          <p className="emp-avg-title">Average per employee <span>{employeeAvg.n} employees with hours{query.trim() ? ' (matching the search)' : ''} · rates like TSTH and CPC are weighted by hours/cuts · tap a tile to sort by it</span></p>
           <div className="emp-avg-grid">
             {EMPLOYEE_METRICS.map(m => (
-              <div key={m.key} className={`emp-avg-tile ${sortBy === m.key ? 'emp-avg-tile--on' : ''}`}>
-                <span className="emp-avg-label">{m.label}</span>
+              <button type="button" key={m.key} className={`emp-avg-tile ${sortBy === m.key ? 'emp-avg-tile--on' : ''}`} aria-pressed={sortBy === m.key} title={`Sort by ${m.label}`} onClick={() => setSortBy(m.key)}>
+                <span className="emp-avg-label">{m.label}{sortBy === m.key ? ' ▼' : ''}</span>
                 <span className={`emp-avg-value ${m.key === 'tsth' ? tsthClass(employeeAvg.row.tsth) : ''}`}>{avgFmt(m, employeeAvg.row)}</span>
-              </div>
+              </button>
             ))}
           </div>
         </div>

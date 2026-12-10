@@ -2594,7 +2594,8 @@ button.rv-kpi:hover { border-color: var(--navy-2); }
 .emp-avg-title { margin: 0 0 8px; font-weight: 800; color: var(--navy, #1F3A63); font-size: 14px; }
 .emp-avg-title span { font-weight: 500; color: #6B7684; font-size: 12px; margin-left: 6px; }
 .emp-avg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
-.emp-avg-tile { display: flex; flex-direction: column; padding: 8px 10px; border-radius: 8px; background: #F5F7FA; }
+.emp-avg-tile { display: flex; flex-direction: column; padding: 8px 10px; border-radius: 8px; background: #F5F7FA;; border: none; text-align: left; font: inherit; color: inherit; cursor: pointer; transition: background .12s; }
+.emp-avg-tile:hover { background: #E6EEF8; }
 .emp-avg-tile--on { background: #E6EEF8; box-shadow: inset 0 0 0 1.5px var(--navy, #1F3A63); }
 .emp-avg-label { font-size: 11px; font-weight: 700; color: #6B7684; text-transform: uppercase; letter-spacing: .03em; }
 .emp-avg-value { font-size: 16px; font-weight: 800; color: #1E2A3A; font-variant-numeric: tabular-nums; }
