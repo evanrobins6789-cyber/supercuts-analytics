@@ -5012,6 +5012,19 @@ function EmployeesTab({ report, history, weeklyHistory, dateRange, onDateRangeCh
   }, [allEmployeesWithManagerFlag, query]);
   const sorted = useMemo(() => sortByMetric(filtered, sortBy, 'desc'), [filtered, sortBy]);
   const activeMetric = EMPLOYEE_METRICS.find(m => m.key === sortBy);
+  // Employee averages (2026-12-10, user): over everyone shown with hours.
+  // Totals (Sales, Cuts, Hours…) = total ÷ people; rates (TSTH, CPC, Avg
+  // Ticket…) = weighted from the totals (rollupRows), so a few low-hour
+  // people can't swing them.
+  const employeeAvg = useMemo(() => {
+    const people = filtered.filter(e => (e.totalHours || 0) > 0);
+    if (!people.length) return null;
+    const n = people.length;
+    const t = rollupRows(people);
+    const per = k => (t[k] || 0) / n;
+    return { n, row: { ...t, totalHours: per('totalHours'), sales: per('sales'), colorSales: per('colorSales'), retail: per('retail'), otherServices: per('otherServices'), haircuts: per('haircuts'), signatureS: per('signatureS'), signatureSCount: per('signatureSCount') } };
+  }, [filtered]);
+  const avgFmt = (m, row) => m.key === 'haircuts' ? fmtNum(row.haircuts, 1) : m.key === 'signatureS' ? `${fmtNum(row.signatureSCount, 1)}|${fmt$(row.signatureS)}` : m.fmt(row[m.key], row);
 
   // "60 Day Stylists" (was "New Hires (last 60 days)") — folded in from the old standalone 60 Day
   // Employee tab as just another sort option, since it's really the same
@@ -5044,6 +5057,27 @@ function EmployeesTab({ report, history, weeklyHistory, dateRange, onDateRangeCh
     <div className="tab-content">
       {onDateRangeChange && <DateRangeBar start={dateRange.start} end={dateRange.end} onChange={onDateRangeChange} />}
       {usingDefaultRange && <p className="section-hint">No current weekly report on file — showing month-to-date ({fmtDateLong(effectiveRange.start)}–{fmtDateLong(effectiveRange.end)}) from Sales-Accrual/Attendance imports. Pick a different range above if you want something else.</p>}
+      <button type="button" className={`sixty-cta ${showingNewHires ? 'sixty-cta--on' : ''}`} onClick={() => setShowingNewHires(v => !v)}>
+        <span className="sixty-cta-icon">🌱</span>
+        <span className="sixty-cta-body">
+          <span className="sixty-cta-title">{showingNewHires ? '← Back to all employees' : `60 Day Stylists${employeeRoster ? ` (${newHireRows.length})` : ''}`}</span>
+          <span className="sixty-cta-sub">{showingNewHires ? 'Showing everyone who started in the last 60 days.' : !employeeRoster ? 'Upload Employee Start Dates to see who is new.' : noHsaCount ? `${noHsaCount} not signed up for an HSA class yet · tap to see them` : 'Everyone who started in the last 60 days · tap to see them'}</span>
+        </span>
+        {!showingNewHires && noHsaCount > 0 && <span className="sixty-cta-badge">{noHsaCount} need HSA</span>}
+      </button>
+      {!showingNewHires && employeeAvg && (
+        <div className="emp-avg">
+          <p className="emp-avg-title">Average per employee <span>{employeeAvg.n} employees with hours{query.trim() ? ' (matching the search)' : ''} · rates like TSTH and CPC are weighted by hours/cuts</span></p>
+          <div className="emp-avg-grid">
+            {EMPLOYEE_METRICS.map(m => (
+              <div key={m.key} className={`emp-avg-tile ${sortBy === m.key ? 'emp-avg-tile--on' : ''}`}>
+                <span className="emp-avg-label">{m.label}</span>
+                <span className={`emp-avg-value ${m.key === 'tsth' ? tsthClass(employeeAvg.row.tsth) : ''}`}>{avgFmt(m, employeeAvg.row)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       <SearchBox value={query} onChange={onQuery} placeholder={showingNewHires ? 'Search employees, stores, or DL…' : 'Search employees or stores…'} />
       <div className="ledger-head-row">
         <p className="section-label">
@@ -5063,13 +5097,6 @@ function EmployeesTab({ report, history, weeklyHistory, dateRange, onDateRangeCh
           </select>
         )}
         <div className="view-toggle">
-          <button
-            type="button"
-            className={`view-toggle-btn ${showingNewHires ? 'active' : ''}`}
-            onClick={() => setShowingNewHires(v => !v)}
-          >
-            {showingNewHires ? '✓ ' : ''}60 Day Stylists
-          </button>
           {showingNewHires && employeeRoster && (
             <button type="button" className={`view-toggle-btn ${noHsaOnly ? 'active' : ''}`} onClick={() => setNoHsaOnly(v => !v)}>
               {noHsaOnly ? '✓ ' : ''}No HSA class ({noHsaCount})
