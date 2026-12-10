@@ -2483,3 +2483,85 @@ body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 
 .snap-visit-btn { padding: 7px 12px; border: 1px solid var(--navy-2); border-radius: 8px; background: #fff; color: var(--navy); font-size: 13.5px; font-weight: 600; cursor: pointer; }
 .snap-visit-btn:hover { background: var(--navy); color: #fff; }
 .sc-embedded { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+
+/* ─── Reviews tab: rating summary + negative-review buckets (2026-12-09) ─── */
+.reviews-tab .date-range-bar { margin-bottom: -6px; }
+.rv-top { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 14px; }
+.rv-score { background: var(--navy); color: #fff; border-radius: 12px; padding: 16px 18px; box-shadow: var(--shadow); }
+.rv-score-label { margin: 0; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: #B9C6D6; }
+.rv-score-value { margin: 2px 0 0; font-family: 'Barlow Condensed', sans-serif; font-size: 52px; font-weight: 700; line-height: 1; }
+.rv-score-value span { font-size: 32px; color: var(--gold); margin-left: 2px; }
+.rv-score .rv-score-value.rating-good { color: #fff !important; }
+.rv-score .rv-score-value.rating-bad { color: #FFB4B4 !important; }
+.rv-score-sub { margin: 4px 0 12px; font-size: 12.5px; color: #B9C6D6; }
+.rv-stars { display: flex; flex-direction: column; gap: 5px; }
+.rv-star-row { display: grid; grid-template-columns: 26px 1fr 52px; align-items: center; gap: 8px; font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; }
+.rv-star-n { color: #DCE6F0; }
+.rv-star-track { height: 8px; background: rgba(255,255,255,0.14); border-radius: 4px; overflow: hidden; }
+.rv-star-fill { display: block; height: 100%; border-radius: 4px; }
+.rv-star-fill--pos { background: #6FCF97; }
+.rv-star-fill--neu { background: var(--gold); }
+.rv-star-fill--neg { background: #FF8A8A; }
+.rv-star-count { text-align: right; color: #DCE6F0; }
+.rv-kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.rv-kpi { display: flex; flex-direction: column; gap: 2px; text-align: left; font-family: inherit; background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 12px; padding: 12px 14px; box-shadow: var(--shadow); }
+button.rv-kpi { cursor: pointer; }
+button.rv-kpi:hover { border-color: var(--navy-2); }
+.rv-kpi--pos { border-left-color: var(--green); }
+.rv-kpi--neg { border-left-color: var(--red); }
+.rv-kpi--plain { border-left-color: var(--silver); }
+.rv-kpi--active { background: var(--navy); border-color: var(--navy); }
+.rv-kpi--active .rv-kpi-label, .rv-kpi--active .rv-kpi-sub { color: #B9C6D6; }
+.rv-kpi--active .rv-kpi-value { color: #fff; }
+.rv-kpi-label { font-size: 11.5px; color: var(--ink-soft); text-transform: uppercase; letter-spacing: 0.03em; }
+.rv-kpi-value { font-family: 'IBM Plex Mono', monospace; font-size: 26px; font-weight: 600; color: var(--navy); }
+.rv-kpi-sub { font-size: 12px; color: var(--ink-soft); }
+
+.rv-breakdown { background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 16px 18px; }
+.rv-breakdown-title { margin: 0; font-family: 'Barlow Condensed', sans-serif; font-size: 20px; font-weight: 600; text-transform: uppercase; color: var(--navy); letter-spacing: 0.02em; }
+.rv-breakdown-sub { margin: 2px 0 14px; font-size: 12.5px; color: var(--ink-soft); }
+.rv-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; align-items: start; }
+.rv-group { border: 1px solid var(--line); border-top: 4px solid var(--grp); border-radius: 10px; overflow: hidden; background: #fff; }
+.rv-group--active { box-shadow: 0 0 0 2px var(--grp); }
+.rv-group-head { width: 100%; display: flex; align-items: baseline; gap: 8px; padding: 10px 12px 8px; border: 0; background: none; font-family: inherit; cursor: pointer; text-align: left; }
+.rv-group-head:hover:not(:disabled) { background: var(--paper); }
+.rv-group-head:disabled { cursor: default; opacity: 0.6; }
+.rv-group--active .rv-group-head { background: var(--grp); }
+.rv-group--active .rv-group-head * { color: #fff !important; }
+.rv-group-name { flex: 1; font-size: 14px; font-weight: 700; color: var(--navy); }
+.rv-group-count { font-family: 'IBM Plex Mono', monospace; font-size: 18px; font-weight: 700; color: var(--grp); }
+.rv-group-pct { font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--ink-soft); min-width: 32px; text-align: right; }
+.rv-buckets { display: flex; flex-direction: column; padding: 2px 6px 8px; }
+.rv-bucket { display: grid; grid-template-columns: minmax(0, 1fr) 70px 30px; align-items: center; gap: 8px; padding: 6px 6px; border: 0; border-radius: 6px; background: none; font-family: inherit; cursor: pointer; text-align: left; }
+.rv-bucket:hover:not(:disabled) { background: var(--paper); }
+.rv-bucket:disabled { cursor: default; opacity: 0.45; }
+.rv-bucket--active { background: var(--paper); box-shadow: inset 3px 0 0 var(--grp); }
+.rv-bucket-label { font-size: 13px; color: var(--navy); line-height: 1.25; }
+.rv-bucket--active .rv-bucket-label { font-weight: 700; }
+.rv-bucket-bar { height: 6px; background: var(--paper); border-radius: 3px; overflow: hidden; }
+.rv-bucket-bar span { display: block; height: 100%; background: var(--grp); border-radius: 3px; }
+.rv-bucket-count { font-family: 'IBM Plex Mono', monospace; font-size: 12.5px; font-weight: 600; color: var(--navy); text-align: right; }
+.rv-extra { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.rv-extra-btn { border: 1px dashed var(--silver); border-radius: 8px; background: #fff; padding: 6px 10px; font-family: inherit; font-size: 12.5px; color: var(--ink-soft); cursor: pointer; }
+.rv-extra-btn b { font-family: 'IBM Plex Mono', monospace; color: var(--navy); margin-left: 4px; }
+.rv-extra-btn--active { border-style: solid; border-color: var(--navy); background: var(--navy); color: #fff; }
+.rv-extra-btn--active b { color: #fff; }
+
+.rv-filter-bar { position: sticky; top: 52px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #FFF6E5; border: 1px solid #F0D9A8; border-radius: 10px; padding: 8px 12px; font-size: 13px; color: var(--navy); }
+.rv-filter-clear { border: 1px solid var(--navy-2); border-radius: 8px; background: #fff; color: var(--navy); font-family: inherit; font-size: 12.5px; font-weight: 600; padding: 5px 10px; cursor: pointer; }
+.rv-filter-clear:hover { background: var(--navy); color: #fff; }
+
+.rv-tags, .rv-store-issues { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rv-tags { margin-top: 8px; }
+.rv-store-issues-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-soft); margin-right: 2px; }
+.rv-tag { font-size: 11px; font-weight: 600; color: var(--tag); background: color-mix(in srgb, var(--tag) 10%, #fff); border: 1px solid color-mix(in srgb, var(--tag) 35%, #fff); border-radius: 20px; padding: 2px 8px; white-space: nowrap; }
+.reviews-tab .review-card { background: #fff; border-left-width: 4px; padding: 12px 16px; }
+.reviews-tab .review-list { display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--paper); }
+
+@media (max-width: 760px) {
+  .rv-top { grid-template-columns: 1fr; }
+  .rv-groups { grid-template-columns: 1fr; }
+  .rv-kpi-value { font-size: 22px; }
+  .rv-score-value { font-size: 44px; }
+  .rv-filter-bar { top: calc(env(safe-area-inset-top) + 48px); }
+}

@@ -24,6 +24,7 @@ import { filterPayload, filterDailyHistory } from './scopeFilter';
 import { getCodeForStoreName, STORE_CODE_TO_NAME } from './storeDirectory';
 import { LEASE_STORE_CODE_TO_NAME, LEASE_INACTIVE_CODES, leaseStoreName, matchStoreCodeFromPath, extractTermDatesFromFilename } from './leaseStoreDirectory';
 import { exportReviewsToPDF, exportPinListToPDF } from './reviewExport';
+import { REVIEW_GROUPS, UNSORTED_KEY, NO_TEXT_KEY, reviewBucketKeys, reviewMatchesBucket, bucketLabel, bucketShortLabel, bucketColor, countBuckets, topBuckets } from './reviewBuckets';
 import {
   EMPTY_RANGE_TOTALS, addRangeInto, expandDateRangeDays, mergeEmployeesInto, finalizeEmployee,
   getRangeTotals, historyTotalsToReportShape, rollupRows, addDaysISO, isoWeekStart, getLastFullWeekRange, sortByMetric,
@@ -1682,7 +1683,7 @@ function SiteTipsWidget({ role }) {
 }
 
 // Keyword tags for celebrating WHY a 5-star review is great, matched against
-// the salon's core operating principles — separate from REVIEW_CATEGORIES
+// the salon's core operating principles — separate from the negative-review buckets (reviewBuckets.js)
 // above, which uses complaint-shaped keywords to bucket NEGATIVE reviews.
 const CORE_VALUE_CATEGORIES = [
   { key: 'quality', label: 'Quality', emoji: '💇', keywords: ['quality', 'skilled', 'talented', 'best haircut', 'great haircut', 'amazing haircut', 'perfect cut', 'professional', 'precise', 'expert', 'flawless', 'exceptional', 'great color', 'amazing color', 'love my hair', 'love my color', 'great job', 'good job', 'amazing job', 'awesome job', 'excellent job', 'fantastic job', 'incredible job', 'wonderful job', 'well done', 'nailed it'] },
@@ -4103,7 +4104,7 @@ function StoreSnapshot({ onStartVisit = null, s, start, end, ly, history, weekly
     const avg = arr => (arr.length ? arr.reduce((a, r) => a + (r.rating || 0), 0) / arr.length : null);
     const negs = shown.filter(isNegativeReview);
     const stars = [5, 4, 3, 2, 1].map(n => ({ n, count: shown.filter(r => r.rating === n).length }));
-    const cats = REVIEW_CATEGORIES.map(c => ({ label: c.label, count: negs.filter(r => reviewMatchesCategory(r.message, c.key)).length })).filter(c => c.count);
+    const cats = topBuckets(negs, 4).map(b => ({ label: b.label, count: b.count }));
     const mentions = {};
     shown.forEach(r => { const m = detectEmployeeMention(r.message, s.employees); if (m) { mentions[m] = mentions[m] || { pos: 0, neg: 0 }; mentions[m][isNegativeReview(r) ? 'neg' : 'pos'] += 1; } });
     return {
@@ -7724,18 +7725,12 @@ function MilestoneGoalsTab({ report, milestoneGoals, onSaveMilestoneGoal, onImpo
 }
 
 // ─── Reviews tab ────────────────────────────────────────────────────────────
-const REVIEW_CATEGORIES = [
-  { key: 'atmosphere', label: 'Atmosphere', keywords: ['atmosphere', 'dirty', 'messy', 'smell', 'unclean', 'environment', 'decor', 'uncomfortable', 'cluttered', 'disorganized', 'filthy', 'run down', 'outdated'] },
-  { key: 'quality', label: 'Quality of Service', keywords: ['haircut', 'botched', 'uneven', 'ruined', 'unprofessional', 'rude', 'bad job', 'poor service', 'disappointed', 'messed up', 'terrible', 'awful', 'horrible', 'sloppy', 'incompetent', 'butchered', 'awful cut', 'bad cut'] },
-  { key: 'waitTime', label: 'Wait Time', keywords: ['wait', 'waiting', 'hours', 'long time', 'slow', 'line', 'queue', 'understaffed', 'short staffed', 'short-staffed', 'took forever'] },
-  { key: 'cancellations', label: 'Cancellations', keywords: ['cancel', 'cancelled', 'canceled', 'no show', "didn't show", 'rescheduled', 'reschedule', 'no call', 'walked out', 'closed early', 'no one there', 'turned away', 'turns customers away'] },
-];
-
-function reviewMatchesCategory(message, categoryKey) {
-  const cat = REVIEW_CATEGORIES.find(c => c.key === categoryKey);
-  if (!cat || !message) return false;
-  const text = message.toLowerCase();
-  return cat.keywords.some(kw => text.includes(kw));
+// Negative-review buckets live in src/reviewBuckets.js (groups → detailed
+// buckets, 2026-12-09; they replace the old four keyword categories).
+// `category` keys in this tab are any reviewBuckets filter key: a group, a
+// bucket, UNSORTED_KEY or NO_TEXT_KEY.
+function reviewMatchesCategory(message, key) {
+  return reviewMatchesBucket(message, key);
 }
 
 // The review file's own "location" text is a verbose listing name that
@@ -7822,6 +7817,13 @@ function ReviewCard({ review, employeeMatch, notes, onAddNote, goldComb, onToggl
         )}
       </div>
       {review.message && <p className="review-message">{review.message}</p>}
+      {tone !== 'pos' && reviewBucketKeys(review.message).length > 0 && (
+        <div className="rv-tags">
+          {reviewBucketKeys(review.message).map(k => (
+            <span key={k} className="rv-tag" style={{ '--tag': bucketColor(k) }}>{bucketShortLabel(k)}</span>
+          ))}
+        </div>
+      )}
       {employeeMatch && (
         <p className="review-employee-tag">
           👤 Mentions: {employeeMatch}
@@ -7999,11 +8001,9 @@ function ReviewsTab({ report, fallbackEmployeesByStore, reviews, query, onQuery,
     return map;
   }, [allReviews]);
 
-  const categoryCounts = useMemo(() => {
-    const counts = {};
-    REVIEW_CATEGORIES.forEach(c => { counts[c.key] = negative.filter(r => reviewMatchesCategory(r.message, c.key)).length; });
-    return counts;
-  }, [negative]);
+  const bucketCounts = useMemo(() => countBuckets(negative), [negative]);
+  const starCounts = useMemo(() => [5, 4, 3, 2, 1].map(n => ({ n, count: allReviews.filter(r => r.rating === n).length })), [allReviews]);
+  const negNoNotes = negative.filter(r => !(reviewNotes?.[reviewKey(r)]?.length)).length;
 
   const storeRows = useMemo(() => {
     const sentimentMatcher = category
@@ -8024,6 +8024,7 @@ function ReviewsTab({ report, fallbackEmployeesByStore, reviews, query, onQuery,
           posCount: s.reviews.filter(isPositiveReview).length,
           noNotesCount: s.reviews.filter(r => !(reviewNotes?.[reviewKey(r)]?.length)).length,
           matchCount: matching ? matching.length : null,
+          topIssues: topBuckets(s.reviews.filter(isNegativeReview), 3),
         };
       })
       .filter(s => !matcher || s.matchCount > 0);
@@ -8102,7 +8103,7 @@ function ReviewsTab({ report, fallbackEmployeesByStore, reviews, query, onQuery,
 
   const toggleStore = code => setExpandedStore(prev => ({ ...prev, [code]: !prev[code] }));
   const toggleLeader = name => setExpandedLeader(prev => ({ ...prev, [name]: !prev[name] }));
-  const activeCat = REVIEW_CATEGORIES.find(c => c.key === category);
+  const activeCat = category ? { label: bucketLabel(category), short: bucketShortLabel(category) } : null;
 
   // Same narrowing both the review list AND the export button use, so
   // whichever one the button appears next to (the collapsed store name or
@@ -8212,8 +8213,14 @@ function ReviewsTab({ report, fallbackEmployeesByStore, reviews, query, onQuery,
             <div className="dl-stat"><span className="dl-stat-label">Negative (1–3★)</span><span className="dl-stat-value">{s.negCount}</span></div>
             <div className="dl-stat"><span className="dl-stat-label">Positive (4–5★)</span><span className="dl-stat-value">{s.posCount}</span></div>
             <div className="dl-stat"><span className="dl-stat-label">No Notes</span><span className="dl-stat-value">{s.noNotesCount}</span></div>
-            {category && <div className="dl-stat"><span className="dl-stat-label">{activeCat.label}</span><span className="dl-stat-value">{s.matchCount}</span></div>}
+            {category && <div className="dl-stat"><span className="dl-stat-label">{activeCat.short}</span><span className="dl-stat-value">{s.matchCount}</span></div>}
           </div>
+          {s.topIssues.length > 0 && (
+            <div className="rv-store-issues">
+              <span className="rv-store-issues-label">Top issues</span>
+              {s.topIssues.map(t => <span key={t.key} className="rv-tag" style={{ '--tag': t.color }}>{t.label} · {t.count}</span>)}
+            </div>
+          )}
         </div>
         {isOpen && renderReviewList(s)}
       </div>
@@ -8281,33 +8288,108 @@ function ReviewsTab({ report, fallbackEmployeesByStore, reviews, query, onQuery,
   };
 
   return (
-    <div className="tab-content">
+    <div className="tab-content reviews-tab">
       <ReviewDateRangeBar
         start={reviewDateRange.start} end={reviewDateRange.end}
         onChange={(s, e) => setReviewDateRange({ start: s, end: e })}
       />
-      <div className="summary-grid">
-        <div className="summary-tile"><p className="summary-tile-label">Total Reviews</p><p className="summary-tile-value">{totalCount}</p></div>
-        <div className="summary-tile"><p className="summary-tile-label">Overall Average</p><p className={`summary-tile-value ${ratingClass(overallAvg)}`}>{overallAvg.toFixed(2)}★</p></div>
-        <button className={`summary-tile ${sentiment === 'pos' ? 'summary-tile--active' : ''}`} onClick={() => selectSentiment('pos')}>
-          <p className="summary-tile-label">Positive (4–5★)</p><p className="summary-tile-value">{positive.length}<span className={`summary-tile-sub ${ratingClass(posAvg)}`}> · {posAvg.toFixed(2)}★ avg</span></p>
-        </button>
-        <button className={`summary-tile ${sentiment === 'neg' ? 'summary-tile--active' : ''}`} onClick={() => selectSentiment('neg')}>
-          <p className="summary-tile-label">Negative (1–3★)</p><p className="summary-tile-value">{negative.length}<span className={`summary-tile-sub ${ratingClass(negAvg)}`}> · {negAvg.toFixed(2)}★ avg</span></p>
-        </button>
-      </div>
-      {sentiment && <button className="btn-ghost btn-clear-filter" onClick={() => setSentiment(null)}>Clear "{sentiment === 'pos' ? 'Positive' : 'Negative'}" filter</button>}
 
-      <p className="section-hint">Tap a category to see negative (1–3★) reviews mentioning it, grouped by store.</p>
-      <div className="summary-grid">
-        {REVIEW_CATEGORIES.map(c => (
-          <button key={c.key} className={`summary-tile ${category === c.key ? 'summary-tile--active' : ''}`} onClick={() => selectCategory(c.key)}>
-            <p className="summary-tile-label">{c.label}</p>
-            <p className="summary-tile-value">{categoryCounts[c.key]}</p>
+      <div className="rv-top">
+        <div className="rv-score">
+          <p className="rv-score-label">Overall rating</p>
+          <p className={`rv-score-value ${ratingClass(overallAvg)}`}>{overallAvg.toFixed(2)}<span>★</span></p>
+          <p className="rv-score-sub">{totalCount.toLocaleString()} review{totalCount !== 1 ? 's' : ''}</p>
+          <div className="rv-stars">
+            {starCounts.map(s => (
+              <div key={s.n} className="rv-star-row">
+                <span className="rv-star-n">{s.n}★</span>
+                <span className="rv-star-track"><span className={`rv-star-fill rv-star-fill--${s.n >= 4 ? 'pos' : s.n === 3 ? 'neu' : 'neg'}`} style={{ width: `${totalCount ? (s.count / totalCount) * 100 : 0}%` }} /></span>
+                <span className="rv-star-count">{s.count.toLocaleString()}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="rv-kpis">
+          <button className={`rv-kpi rv-kpi--pos ${sentiment === 'pos' ? 'rv-kpi--active' : ''}`} onClick={() => selectSentiment('pos')}>
+            <span className="rv-kpi-label">Positive (4–5★)</span>
+            <span className="rv-kpi-value">{positive.length.toLocaleString()}</span>
+            <span className="rv-kpi-sub">{totalCount ? Math.round((positive.length / totalCount) * 100) : 0}% of reviews · {posAvg.toFixed(2)}★ avg</span>
           </button>
-        ))}
+          <button className={`rv-kpi rv-kpi--neg ${sentiment === 'neg' ? 'rv-kpi--active' : ''}`} onClick={() => selectSentiment('neg')}>
+            <span className="rv-kpi-label">Negative (1–3★)</span>
+            <span className="rv-kpi-value">{negative.length.toLocaleString()}</span>
+            <span className="rv-kpi-sub">{totalCount ? Math.round((negative.length / totalCount) * 100) : 0}% of reviews · {negAvg.toFixed(2)}★ avg</span>
+          </button>
+          <div className="rv-kpi rv-kpi--plain">
+            <span className="rv-kpi-label">Negative, no follow-up note</span>
+            <span className="rv-kpi-value">{negNoNotes.toLocaleString()}</span>
+            <span className="rv-kpi-sub">of {negative.length.toLocaleString()} negative</span>
+          </div>
+          <div className="rv-kpi rv-kpi--plain">
+            <span className="rv-kpi-label">Stores with reviews</span>
+            <span className="rv-kpi-value">{storeMap.size}</span>
+            <span className="rv-kpi-sub">in this date range</span>
+          </div>
+        </div>
       </div>
-      {category && <button className="btn-ghost btn-clear-filter" onClick={() => setCategory(null)}>Clear "{activeCat.label}" filter</button>}
+
+      <section className="rv-breakdown">
+        <div className="rv-breakdown-head">
+          <div>
+            <h3 className="rv-breakdown-title">What negative reviews are about</h3>
+            <p className="rv-breakdown-sub">{negative.length.toLocaleString()} negative (1–3★) reviews. Tap a group or a bucket to see those reviews by store. A review can land in more than one bucket.</p>
+          </div>
+        </div>
+        <div className="rv-groups">
+          {REVIEW_GROUPS.map(g => {
+            const gCount = bucketCounts.groups[g.key] || 0;
+            if (g.key === 'other' && !gCount) return null;
+            const maxB = Math.max(1, ...g.buckets.map(b => bucketCounts.buckets[b.key] || 0));
+            return (
+              <div key={g.key} className={`rv-group ${category === g.key ? 'rv-group--active' : ''}`} style={{ '--grp': g.color }}>
+                <button type="button" className="rv-group-head" onClick={() => selectCategory(g.key)} disabled={!gCount}>
+                  <span className="rv-group-name">{g.label}</span>
+                  <span className="rv-group-count">{gCount}</span>
+                  <span className="rv-group-pct">{negative.length ? Math.round((gCount / negative.length) * 100) : 0}%</span>
+                </button>
+                <div className="rv-buckets">
+                  {g.buckets.map(b => {
+                    const n = bucketCounts.buckets[b.key] || 0;
+                    return (
+                      <button type="button" key={b.key} className={`rv-bucket ${category === b.key ? 'rv-bucket--active' : ''}`} onClick={() => selectCategory(b.key)} disabled={!n}>
+                        <span className="rv-bucket-label">{b.label}</span>
+                        <span className="rv-bucket-bar"><span style={{ width: `${(n / maxB) * 100}%` }} /></span>
+                        <span className="rv-bucket-count">{n}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {(bucketCounts.unsorted > 0 || bucketCounts.noText > 0) && (
+          <div className="rv-extra">
+            {bucketCounts.unsorted > 0 && (
+              <button type="button" className={`rv-extra-btn ${category === UNSORTED_KEY ? 'rv-extra-btn--active' : ''}`} onClick={() => selectCategory(UNSORTED_KEY)}>
+                Didn't fit a bucket <b>{bucketCounts.unsorted}</b>
+              </button>
+            )}
+            {bucketCounts.noText > 0 && (
+              <button type="button" className={`rv-extra-btn ${category === NO_TEXT_KEY ? 'rv-extra-btn--active' : ''}`} onClick={() => selectCategory(NO_TEXT_KEY)}>
+                Stars only, no written review <b>{bucketCounts.noText}</b>
+              </button>
+            )}
+          </div>
+        )}
+      </section>
+
+      {(category || sentiment) && (
+        <div className="rv-filter-bar">
+          <span>Showing: <b>{category ? `${activeCat.label} (negative only)` : sentiment === 'pos' ? 'Positive (4–5★) reviews' : 'Negative (1–3★) reviews'}</b></span>
+          <button type="button" className="rv-filter-clear" onClick={() => { setCategory(null); setSentiment(null); }}>✕ Clear</button>
+        </div>
+      )}
 
       <div className="view-toggle" style={{ alignSelf: 'flex-start' }}>
         <button
@@ -10262,11 +10344,14 @@ function buildAIContext(report, fallbackEmployeesByStore, history, weeklyHistory
     lines.push(`REVIEWS: ${all.length} total, average rating ${avg.toFixed(2)}★, ${pos.length} positive (4-5★), ${neg.length} negative (1-3★).`);
 
     lines.push('');
-    lines.push('NEGATIVE REVIEW CATEGORIES (keyword-matched, company-wide):');
-    REVIEW_CATEGORIES.forEach(c => {
-      const count = neg.filter(r => reviewMatchesCategory(r.message, c.key)).length;
-      lines.push(`${c.label}: ${count}`);
+    lines.push('NEGATIVE REVIEW BUCKETS (keyword-matched from the review text, company-wide, same as the Reviews tab; a review can be in more than one bucket; group count = reviews in any of its buckets):');
+    const negBuckets = countBuckets(neg);
+    REVIEW_GROUPS.forEach(g => {
+      const gCount = negBuckets.groups[g.key] || 0;
+      if (!gCount) return;
+      lines.push(`${g.label}: ${gCount} — ${g.buckets.map(b => `${b.label} ${negBuckets.buckets[b.key] || 0}`).join(', ')}`);
     });
+    lines.push(`Didn't fit a bucket: ${negBuckets.unsorted}. Stars only, no written review: ${negBuckets.noText}.`);
 
     const byStore = new Map();
     all.forEach(r => {
@@ -10283,7 +10368,8 @@ function buildAIContext(report, fallbackEmployeesByStore, history, weeklyHistory
       const storeNeg = s.reviews.filter(isNegativeReview).length;
       const storePos = s.reviews.filter(isPositiveReview).length;
       const noNotes = s.reviews.filter(r => !(reviewNotes?.[reviewKey(r)]?.length)).length;
-      lines.push(`${s.name}: ${s.reviews.length} total, ${storeAvg.toFixed(2)}★ avg, ${storeNeg} negative, ${storePos} positive, ${noNotes} without a note`);
+      const issues = topBuckets(s.reviews.filter(isNegativeReview), 3);
+      lines.push(`${s.name}: ${s.reviews.length} total, ${storeAvg.toFixed(2)}★ avg, ${storeNeg} negative, ${storePos} positive, ${noNotes} without a note${issues.length ? `; top negative buckets: ${issues.map(t => `${t.label} ${t.count}`).join(', ')}` : ''}`);
     });
 
     // Full text is the one place worth capping — hundreds/thousands of
@@ -10300,7 +10386,9 @@ function buildAIContext(report, fallbackEmployeesByStore, history, weeklyHistory
         const { name } = resolveStoreName(r.code, r.rawLocation);
         const notes = reviewNotes?.[reviewKey(r)];
         const noteStr = notes?.length ? ` [followed up: ${notes[notes.length - 1].text}]` : ' [no staff follow-up note]';
-        lines.push(`${fmtDateLong(r.postedAt)} — ${name}, ${r.rating}★, ${r.userName || 'Anonymous'}: "${r.message}"${noteStr}`);
+        const bks = reviewBucketKeys(r.message);
+        const bucketStr = bks.length ? ` [buckets: ${bks.map(bucketShortLabel).join(', ')}]` : '';
+        lines.push(`${fmtDateLong(r.postedAt)} — ${name}, ${r.rating}★, ${r.userName || 'Anonymous'}: "${r.message}"${bucketStr}${noteStr}`);
       });
     }
 

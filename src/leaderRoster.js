@@ -21,7 +21,8 @@ export const LEADER_ROSTER_SECTIONS = [
     leaders: [
       { name: "Allie Clifford", storeCodes: ["82734", "80108", "81475", "80095", "80952"] },
       { name: "Brandy DiGiacomo", storeCodes: ["81416", "89080", "82262", "81696"] }, // 81696 West Chester added 2026-12-04
-      { name: "Christina Nole", storeCodes: ["80185", "82179"] },
+      // Christina Nole left 2026-12-09: removed. Her stores 80185 and 82179
+      // show as "Unassigned" until a new leader is named.
       { name: "Erik Petner", storeCodes: ["80661", "81092", "8919"] },
       { name: "Jennifer Sutton", storeCodes: ["81729", "80684", "80354", "80358"] },
       { name: "Julie Beauzier", storeCodes: ["80306", "80873", "82831"] },
