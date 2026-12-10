@@ -37,7 +37,7 @@ import { buildMyNumbers, pickOwnRecords, normalizePersonName, buildPeerStats, be
 import { buildPayBreakdown, buildCoaching } from './payCoach';
 import { buildReputation, reputationContext } from './reputation';
 import { TabMenu } from './TabMenu';
-import WorksheetsTab, { worksheetDraftInfo } from './WorksheetsTab';
+import WorksheetsTab, { worksheetDraftInfo, submitToAll } from './WorksheetsTab';
 import { worksheetsContext, getWorksheet } from './worksheets';
 import { FocusStoresTab, focusStoresContext } from './focusStores';
 import { SchedulingTab, parseShiftFile, mergeShiftMonth, analyzeSchedules, schedulingContext, lastWorkedDate, planSchedules, bookedContext } from './scheduling';
@@ -7010,22 +7010,18 @@ function ShearCheckForm({ startCode, stores, visits, sections, managers, onSave,
     return id;
   };
   const finish = () => { scClearDraft(); setForm(scEmptyForm()); onSaved(); };
-  const save = async () => {
-    if (!form.code || left > 0) return;
-    setBusy('save');
+  // Submit = save, then email Leadership + DL + manager (submitToAll in
+  // WorksheetsTab.js). Any failure keeps the form open for a retry.
+  const submit = async () => {
+    if (!form.code || left > 0 || busy || uploading > 0) return;
+    setBusy('submit');
+    const key = scFormKey(form);
     const id = await saveVisit();
+    if (!id) { setBusy(null); return; }
+    const res = await submitToAll({ id, code: form.code, hasDl: !!leader, sentBefore: form.sent, skipSent: form.sentKey === key, onEmail, notify });
+    setForm(prev => ({ ...prev, sent: res.sent, sentKey: key }));
     setBusy(null);
-    if (id) finish();
-  };
-  const sendTo = async to => {
-    if (!form.code || left > 0) return;
-    setBusy(to);
-    const id = await saveVisit();
-    if (id) {
-      const r = await onEmail(form.code, id, to);
-      if (r?.ok) setForm(prev => ({ ...prev, sent: { ...prev.sent, [to]: r.sentTo || true } }));
-    }
-    setBusy(null);
+    if (!res.failed.length) finish();
   };
   const startOver = () => { if (window.confirm('Clear this checklist and start over?')) { dropAllPhotos(); scClearDraft(); setForm(scEmptyForm()); } };
   const openAdd = id => { setAddingTo(addingTo === id ? null : id); setNewQuestion(''); setDeletingIn(null); };
@@ -7137,28 +7133,9 @@ function ShearCheckForm({ startCode, stores, visits, sections, managers, onSave,
         </div>
         <div className="sc-footer-btns">
           <button type="button" className="link-btn" onClick={startOver} disabled={!!busy || uploading > 0}>Start over</button>
-          {form.savedId
-            ? <button type="button" className="sc-btn-save" disabled={!!busy || uploading > 0} onClick={async () => { if (form.savedKey !== scFormKey(form)) { setBusy('save'); const id = await saveVisit(); setBusy(null); if (!id) return; } finish(); }}>{busy === 'save' ? 'Saving…' : 'Done'}</button>
-            : <button type="button" className="sc-btn-save" disabled={!form.code || left > 0 || !!busy || uploading > 0} onClick={save}>{busy === 'save' ? 'Saving…' : 'Save'}</button>}
+          <button type="button" className="sc-btn-save sc-btn-submit" disabled={!form.code || left > 0 || !!busy || uploading > 0} onClick={submit}>{busy === 'submit' ? 'Submitting…' : 'Submit'}</button>
         </div>
-        {(!form.code || left > 0 || uploading > 0) && <p className="sc-footer-hint">{!form.code ? 'Pick a salon at the top.' : left > 0 ? `Answer every item to save (${left} left).` : `Uploading ${uploading} photo${uploading === 1 ? '' : 's'}…`}</p>}
-      </div>
-
-      <div className="sc-card sc-send">
-          <p className="sc-send-title">Send this report</p>
-          <div className="sc-send-btns">
-            {SC_SEND.map(b => {
-              const sent = form.sent?.[b.to];
-              const off = !form.code || left > 0 || !!busy || uploading > 0 || (b.to === 'dl' && !leader);
-              return (
-                <button key={b.to} type="button" className={`sc-send-btn ${sent ? 'is-sent' : ''}`} disabled={off} onClick={() => sendTo(b.to)}>
-                  <span className="sc-send-sub">{busy === b.to ? 'Sending…' : sent ? '✓ Sent to' : 'Send to'} {b.sub}</span>
-                  <span className="sc-send-name">{b.label(leader, form.manager || managers?.[form.code])}</span>
-                </button>
-              );
-            })}
-          </div>
-          <p className="sc-send-hint">Each button saves the report, then emails it. Send to as many as you want{form.savedId ? ', then tap Done' : ''}.</p>
+        <p className="sc-footer-hint">{!form.code ? 'Pick a salon at the top.' : left > 0 ? `Answer every item to submit (${left} left).` : uploading > 0 ? `Uploading ${uploading} photo${uploading === 1 ? '' : 's'}…` : `Submit saves this report and emails it to the Executive Team, ${leader ? leader.leaderName : 'the DL (none on file)'} and ${form.manager || managers?.[form.code] || 'the store manager'}.`}</p>
       </div>
     </div>
   );
@@ -12805,7 +12782,7 @@ export default function App() {
     }
     return r;
   }, [currentUser]);
-  const handleEmailSalonCheck = useCallback(async (code, id, to = 'dl') => {
+  const handleEmailSalonCheck = useCallback(async (code, id, to = 'dl', opts = {}) => {
     const r = await emailSalonCheck(currentUser.token, code, id, to);
     if (r.ok) {
       setSalonChecks(prev => {
@@ -12814,8 +12791,8 @@ export default function App() {
         const next = { ...v, emails: { ...(v.emails || {}), [to]: { at: r.emailedAt, to: r.sentTo } }, ...(to === 'dl' ? { emailedAt: r.emailedAt, emailedTo: r.sentTo } : {}) };
         return { ...prev, [code]: { ...prev[code], [id]: next } };
       });
-      showToast(`Emailed to ${to === 'exec' ? 'the executive team' : r.sentTo}.`);
-    } else {
+      if (!opts.quiet) showToast(`Emailed to ${to === 'exec' ? 'the executive team' : r.sentTo}.`);
+    } else if (!opts.quiet) {
       showToast(`Email not sent: ${r.error}`, 'error');
     }
     return r;
@@ -12837,7 +12814,7 @@ export default function App() {
     }
     return r;
   }, [currentUser]);
-  const handleEmailWorksheet = useCallback(async (code, id, to = 'dl') => {
+  const handleEmailWorksheet = useCallback(async (code, id, to = 'dl', opts = {}) => {
     const r = await emailWorksheet(currentUser.token, code, id, to);
     if (r.ok) {
       setWorksheets(prev => {
@@ -12845,8 +12822,8 @@ export default function App() {
         if (!w) return prev;
         return { ...prev, [code]: { ...prev[code], [id]: { ...w, emails: { ...(w.emails || {}), [to]: { at: r.emailedAt, to: r.sentTo } } } } };
       });
-      showToast(`Emailed to ${to === 'exec' ? 'Leadership' : r.sentTo}.`);
-    } else {
+      if (!opts.quiet) showToast(`Emailed to ${to === 'exec' ? 'Leadership' : r.sentTo}.`);
+    } else if (!opts.quiet) {
       showToast(`Email not sent: ${r.error}`, 'error');
     }
     return r;

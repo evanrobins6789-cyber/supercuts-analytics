@@ -2565,3 +2565,7 @@ button.rv-kpi:hover { border-color: var(--navy-2); }
   .rv-score-value { font-size: 44px; }
   .rv-filter-bar { top: calc(env(safe-area-inset-top) + 48px); }
 }
+
+/* Shear Check + Worksheets: one Submit button (saves + emails Leadership, DL, manager), 2026-12-10 */
+.sc-btn-save.sc-btn-submit { background: var(--navy); color: #fff; border-color: var(--navy); min-width: 150px; font-size: 1.02rem; }
+.sc-btn-save.sc-btn-submit:disabled { opacity: .5; }

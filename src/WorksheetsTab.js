@@ -26,6 +26,37 @@ const fmtLong = iso => {
 
 // The numbers' default dates: this month so far, or all of last month during
 // the first week (too few days to mean much, and goals are monthly).
+// Submit (Worksheets + Shear Check, 2026-12-10): save, then email Leadership,
+// the DL and the manager one after another. `skipSent` = the form hasn't
+// changed since those were sent, so a retry only re-sends what failed. Returns
+// { sent, failed, skipped }. Skipped = nobody on file to send to (no DL for the
+// store, no manager email, DL missing from the Apps Script list): retrying
+// can't fix those, so the submit still finishes. One summary toast.
+const SUBMIT_TO = ['exec', 'dl', 'manager'];
+export async function submitToAll({ id, code, hasDl, sentBefore, skipSent, onEmail, notify }) {
+  const sent = skipSent ? { ...(sentBefore || {}) } : {};
+  const failed = [];
+  const skipped = hasDl ? [] : [{ to: 'dl', why: 'no DL on file for this store' }];
+  for (const to of SUBMIT_TO) {
+    if (sent[to] || skipped.some(k => k.to === to)) continue;
+    const r = await onEmail(code, id, to, { quiet: true });
+    if (r?.ok) sent[to] = r.sentTo || true;
+    else if (/^No manager email on file/.test(r?.error || '')) skipped.push({ to, why: 'no manager email on file (Setup → Managers)' });
+    else if (/^No email address is set up for/.test(r?.error || '')) skipped.push({ to, why: 'their email isn\'t in the Apps Script RECIPIENTS list' });
+    else failed.push({ to, error: r?.error || 'unknown error' });
+  }
+  const who = to => to === 'exec' ? 'Leadership' : to === 'dl' ? (typeof sent.dl === 'string' ? sent.dl : 'the DL') : (typeof sent.manager === 'string' ? sent.manager : 'the manager');
+  const label = to => to === 'exec' ? 'Leadership' : to === 'dl' ? 'the DL' : 'the manager';
+  const okList = SUBMIT_TO.filter(to => sent[to]).map(who);
+  if (!failed.length) {
+    const skipText = skipped.map(k => ` Not sent to ${label(k.to)}: ${k.why}.`).join('');
+    notify(okList.length ? `Submitted and emailed to ${okList.join(', ')}.${skipText}` : `Submitted (saved).${skipText}`, skipped.length ? 'error' : undefined);
+  } else {
+    notify(`Saved${okList.length ? ` and emailed to ${okList.join(', ')}` : ''}, but not emailed to ${failed.map(f => `${label(f.to)} (${f.error})`).join('; ')}. Tap Submit to try again.`, 'error');
+  }
+  return { sent, failed, skipped };
+}
+
 export function defaultWorksheetRange(today = localToday()) {
   const [y, m, d] = today.split('-').map(Number);
   if (d >= 8) return { from: `${today.slice(0, 7)}-01`, to: today };
@@ -281,22 +312,17 @@ function WorksheetForm({ template, opened, startCode, list, groups, history, wee
     return id;
   };
   const finish = () => { clearDraft(template.id); onDone(); };
-  const save = async () => {
-    if (!form.code) return;
-    setBusy('save');
+  // Submit = save, then email Leadership + DL + manager (submitToAll).
+  const submit = async () => {
+    if (!form.code || busy) return;
+    setBusy('submit');
+    const key = formKey(form);
     const id = await saveWs();
+    if (!id) { setBusy(null); return; }
+    const res = await submitToAll({ id, code: form.code, hasDl: !!leader, sentBefore: form.sent, skipSent: form.sentKey === key, onEmail, notify });
+    setForm(prev => ({ ...prev, sent: res.sent, sentKey: key }));
     setBusy(null);
-    if (id) finish();
-  };
-  const sendTo = async to => {
-    if (!form.code) return;
-    setBusy(to);
-    const id = await saveWs();
-    if (id) {
-      const r = await onEmail(form.code, id, to);
-      if (r?.ok) setForm(prev => ({ ...prev, sent: { ...prev.sent, [to]: r.sentTo || true } }));
-    }
-    setBusy(null);
+    if (!res.failed.length) finish();
   };
   const startOver = () => { if (window.confirm('Clear this worksheet and start over?')) { clearDraft(template.id); setForm(emptyForm(template.id)); } };
 
@@ -336,28 +362,12 @@ function WorksheetForm({ template, opened, startCode, list, groups, history, wee
         <p className="ws-tagline">{template.tagline}</p>
         <div className="sc-footer-btns">
           {!opened && <button type="button" className="link-btn" onClick={startOver} disabled={!!busy}>Start over</button>}
-          {form.savedId
-            ? <button type="button" className="sc-btn-save" disabled={!!busy} onClick={async () => { if (form.savedKey !== formKey(form)) { setBusy('save'); const id = await saveWs(); setBusy(null); if (!id) return; } finish(); }}>{busy === 'save' ? 'Saving…' : 'Done'}</button>
-            : <button type="button" className="sc-btn-save" disabled={!form.code || !!busy} onClick={save}>{busy === 'save' ? 'Saving…' : 'Save'}</button>}
+          {opened && <button type="button" className="link-btn" onClick={finish} disabled={!!busy}>Close without sending</button>}
+          <button type="button" className="sc-btn-save sc-btn-submit" disabled={!form.code || !!busy} onClick={submit}>{busy === 'submit' ? 'Submitting…' : 'Submit'}</button>
         </div>
-        {!form.code && <p className="sc-footer-hint">Pick a salon at the top.</p>}
-      </div>
-
-      <div className="sc-card sc-send">
-        <p className="sc-send-title">Email this worksheet</p>
-        <div className="sc-send-btns">
-          {SEND.map(b => {
-            const sent = form.sent?.[b.to];
-            const off = !form.code || !!busy || (b.to === 'dl' && !leader);
-            return (
-              <button key={b.to} type="button" className={`sc-send-btn ${sent ? 'is-sent' : ''}`} disabled={off} onClick={() => sendTo(b.to)}>
-                <span className="sc-send-sub">{busy === b.to ? 'Sending…' : sent ? `✓ ${b.label.replace('Email', 'Emailed')}` : b.label}</span>
-                <span className="sc-send-name">{b.name(leader, form.values.salonLeader || managerName)}</span>
-              </button>
-            );
-          })}
-        </div>
-        <p className="sc-send-hint">Each button saves the worksheet, then emails it. Send to as many as you want{form.savedId ? ', then tap Done' : ''}.</p>
+        {!form.code
+          ? <p className="sc-footer-hint">Pick a salon at the top.</p>
+          : <p className="sc-footer-hint">Submit saves this worksheet and emails it to Leadership, {leader ? leader.leaderName : 'the DL (none on file)'} and {form.values.salonLeader || managerName || 'the store manager'}.</p>}
       </div>
     </div>
   );
