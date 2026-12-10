@@ -24,7 +24,7 @@ import { filterPayload, filterDailyHistory } from './scopeFilter';
 import { getCodeForStoreName, STORE_CODE_TO_NAME } from './storeDirectory';
 import { LEASE_STORE_CODE_TO_NAME, LEASE_INACTIVE_CODES, leaseStoreName, matchStoreCodeFromPath, extractTermDatesFromFilename } from './leaseStoreDirectory';
 import { exportReviewsToPDF, exportPinListToPDF } from './reviewExport';
-import { REVIEW_GROUPS, UNSORTED_KEY, NO_TEXT_KEY, reviewBucketKeys, reviewMatchesBucket, bucketLabel, bucketShortLabel, bucketColor, countBuckets, topBuckets } from './reviewBuckets';
+import { REVIEW_GROUPS, UNSORTED_KEY, NO_TEXT_KEY, reviewBucketKeys, reviewMatchesBucket, bucketLabel, bucketShortLabel, bucketColor, countBuckets, topBuckets, bucketLegendLines } from './reviewBuckets';
 import {
   EMPTY_RANGE_TOTALS, addRangeInto, expandDateRangeDays, mergeEmployeesInto, finalizeEmployee,
   getRangeTotals, historyTotalsToReportShape, rollupRows, addDaysISO, isoWeekStart, getLastFullWeekRange, sortByMetric,
@@ -10352,6 +10352,8 @@ function buildAIContext(report, fallbackEmployeesByStore, history, weeklyHistory
       lines.push(`${g.label}: ${gCount} — ${g.buckets.map(b => `${b.label} ${negBuckets.buckets[b.key] || 0}`).join(', ')}`);
     });
     lines.push(`Didn't fit a bucket: ${negBuckets.unsorted}. Stars only, no written review: ${negBuckets.noText}.`);
+    lines.push('BUCKET TRIGGER LANGUAGE (what each bucket looks for in the review text; use the same language when you read or quote a review yourself. "Not Served / Walked Out" is kept separate on purpose: not served, cancelled, walked out, left):');
+    bucketLegendLines().forEach(l => lines.push(`- ${l}`));
 
     const byStore = new Map();
     all.forEach(r => {
