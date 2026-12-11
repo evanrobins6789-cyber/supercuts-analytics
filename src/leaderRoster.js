@@ -58,7 +58,7 @@ export function getLeaderForStoreCode(code) {
 // with her own stores so the new West Chester (81696) reaches her login
 // before a roster upload adds it to her employees row.
 const EXTRA_STORE_ACCESS = [
-  { name: "Katie Ingram", alsoSeesStoresOf: ["LouAnne Costanzo (GF)", "Kate Phillips", "Brandy DiGiacomo"] },
+  { name: "Katie Ingram", alsoSeesStoresOf: ["LouAnne Costanzo (GF)", "Kate Phillips", "Brandy DiGiacomo", "Allie Clifford"] },
   { name: "LouAnne Costanzo (GF)", alsoSeesStoresOf: ["Kate Phillips"] },
   { name: "Brandy DiGiacomo", alsoSeesStoresOf: ["Brandy DiGiacomo"] },
 ];
