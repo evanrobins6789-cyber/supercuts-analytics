@@ -57,7 +57,10 @@ export function getLeaderForStoreCode(code) {
 // Later 2026-12-04: Katie Ingram also sees Brandy's stores. Brandy is listed
 // with her own stores so the new West Chester (81696) reaches her login
 // before a roster upload adds it to her employees row.
+// 2026-12-15: Amber Vines also sees Enola and Harrisburg (were Laura Kenney's,
+// still "Unassigned"). `storeCodes` lists single stores no current leader has.
 const EXTRA_STORE_ACCESS = [
+  { name: "Amber Vines", storeCodes: ["81516", "80180"] }, // Enola, Harrisburg
   { name: "Katie Ingram", alsoSeesStoresOf: ["LouAnne Costanzo (GF)", "Kate Phillips", "Brandy DiGiacomo", "Allie Clifford"] },
   { name: "LouAnne Costanzo (GF)", alsoSeesStoresOf: ["Kate Phillips"] },
   { name: "Brandy DiGiacomo", alsoSeesStoresOf: ["Brandy DiGiacomo"] },
@@ -75,5 +78,8 @@ export function extraStoreCodesFor(name) {
   const key = personKey(name);
   const entry = EXTRA_STORE_ACCESS.find(e => personKey(e.name) === key);
   if (!entry) return [];
-  return entry.alsoSeesStoresOf.flatMap(n => leaderStoresByKey[personKey(n)] || []);
+  return [
+    ...(entry.storeCodes || []),
+    ...(entry.alsoSeesStoresOf || []).flatMap(n => leaderStoresByKey[personKey(n)] || []),
+  ];
 }
