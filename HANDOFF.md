@@ -58,7 +58,7 @@
 ### Other things waiting on the user (rolled up 2026-12-03; details in the entries below)
 - Re-paste `apps-script/leadership-emails.gs` into the leadership Apps Script project (keep RECIPIENTS) and remove Laura Kenney from RECIPIENTS.
 - Re-paste the product-orders Email Reports script (one summary email per run) into the Aug 3 "Untitled project" (keep SHARED_SECRET).
-- Name a replacement DL for Laura Kenney's 5 stores (81516, 82183, 80180, 80014, 81098, now "Unassigned"). Confirm her login 2174 is inactive.
+- Name a replacement DL for Laura Kenney's other 3 stores (82183, 80014, 81098, now "Unassigned"). Amber Vines took 81516 and 80180 on 12-15. Confirm her login 2174 is inactive.
 - Re-upload Sales-Accrual months via Historical Import (incl. last year) so Avg Ticket switches to ÷ guests. Then re-upload Appointments for My Reputation counts.
 - Upload the manager list (Setup → Employee Access → Make managers from a list) on the live site.
 - Maintenance Request: make the Sheet, deploy the script, add the 2 env vars.
@@ -69,7 +69,7 @@
 
 ### Everything else, newest first
 
-**Amber Vines also sees Enola and Harrisburg (2026-12-15).** View access only: `EXTRA_STORE_ACCESS` (`src/leaderRoster.js`) entries can now have `storeCodes` (single stores), and Amber's lists 81516 and 80180. Both were Laura Kenney's and still group as "Unassigned"; to make Amber their DL, move the codes into her roster line instead. Takes effect on her next request. Verified: node lookup + clean build. Not checked with Amber's real login.
+**Amber Vines took over Enola and Harrisburg (2026-12-15).** 81516 and 80180 (were Laura Kenney's, then "Unassigned") are now in Amber's line in `src/leaderRoster.js`, so they group under her everywhere the roster is used. She's also in `EXTRA_STORE_ACCESS` with her own stores (same as Brandy), so her login sees them before a roster upload adds them to her employees row. Verified: node lookup + clean build. Not checked with Amber's real login.
 
 **Katie Ingram also sees Allie Clifford's stores (2026-12-10).** One line in `EXTRA_STORE_ACCESS` (`src/leaderRoster.js`): Allie's 5 stores (82734, 80108, 81475, 80095, 80952) added to Katie's extra list (now 14 extra stores). Allie keeps hers. Takes effect on Katie's next request (applied in `requireSession`). Verified: node lookup + clean build. Not checked with Katie's real login.
 

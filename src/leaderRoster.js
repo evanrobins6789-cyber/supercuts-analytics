@@ -9,7 +9,7 @@ export const LEADER_ROSTER_SECTIONS = [
   {
     role: "District Leaders",
     leaders: [
-      { name: "Amber Vines", storeCodes: ["80591", "81142", "80618", "80694"] },
+      { name: "Amber Vines", storeCodes: ["80591", "81142", "80618", "80694", "81516", "80180"] }, // 81516 Enola, 80180 Harrisburg added 2026-12-15 (were Laura Kenney's)
       { name: "Katie Ingram", storeCodes: ["82025", "82267", "80212", "81038", "8844", "81772"] },
       { name: "Lia Koutsikos", storeCodes: ["80577", "82993", "80651", "8150"] },
       { name: "Lisa Hair", storeCodes: ["80948", "80147", "81673", "82818", "80667", "80719"] },
@@ -57,10 +57,10 @@ export function getLeaderForStoreCode(code) {
 // Later 2026-12-04: Katie Ingram also sees Brandy's stores. Brandy is listed
 // with her own stores so the new West Chester (81696) reaches her login
 // before a roster upload adds it to her employees row.
-// 2026-12-15: Amber Vines also sees Enola and Harrisburg (were Laura Kenney's,
-// still "Unassigned"). `storeCodes` lists single stores no current leader has.
+// 2026-12-15: Amber Vines took over Enola and Harrisburg. Listed with her own
+// stores so they reach her login before a roster upload adds them.
 const EXTRA_STORE_ACCESS = [
-  { name: "Amber Vines", storeCodes: ["81516", "80180"] }, // Enola, Harrisburg
+  { name: "Amber Vines", alsoSeesStoresOf: ["Amber Vines"] },
   { name: "Katie Ingram", alsoSeesStoresOf: ["LouAnne Costanzo (GF)", "Kate Phillips", "Brandy DiGiacomo", "Allie Clifford"] },
   { name: "LouAnne Costanzo (GF)", alsoSeesStoresOf: ["Kate Phillips"] },
   { name: "Brandy DiGiacomo", alsoSeesStoresOf: ["Brandy DiGiacomo"] },
@@ -78,8 +78,5 @@ export function extraStoreCodesFor(name) {
   const key = personKey(name);
   const entry = EXTRA_STORE_ACCESS.find(e => personKey(e.name) === key);
   if (!entry) return [];
-  return [
-    ...(entry.storeCodes || []),
-    ...(entry.alsoSeesStoresOf || []).flatMap(n => leaderStoresByKey[personKey(n)] || []),
-  ];
+  return entry.alsoSeesStoresOf.flatMap(n => leaderStoresByKey[personKey(n)] || []);
 }
