@@ -38,6 +38,13 @@ import { buildPayBreakdown, buildCoaching } from './payCoach';
 import { buildReputation, reputationContext } from './reputation';
 import { TabMenu } from './TabMenu';
 import WorksheetsTab, { worksheetDraftInfo, submitToAll } from './WorksheetsTab';
+import SixtyDayTab from './SixtyDayTab';
+import CombTab from './CombTab';
+import ShearCheckSummaryView from './ShearCheckSummaryView';
+import DataFeedbackBar from './DataFeedback';
+import { NEW_STYLIST_DAYS, NINETY_DAY_STYLIST_DAYS, stylistStage, trainingStatusByName, combFormsByName, buildSixtyDayData, sixtyDayContext } from './sixtyDay';
+import { combContext } from './combForms';
+import { shearSummaryContext } from './shearCheckSummary';
 import { worksheetsContext, getWorksheet } from './worksheets';
 import { FocusStoresTab, focusStoresContext } from './focusStores';
 import { SchedulingTab, parseShiftFile, mergeShiftMonth, analyzeSchedules, schedulingContext, lastWorkedDate, planSchedules, bookedContext } from './scheduling';
@@ -4665,39 +4672,31 @@ const useIsFocusStylist = () => {
 // anyone who started with us in the last 60 days (day 1–60), from the
 // employee start-date list (employee_start_dates). Matched by name like the
 // focus tag. The Employees tab's "60 Day Stylists" view uses the same window.
-const NEW_STYLIST_DAYS = 60;
-const isNewStylistDays = days => days >= 0 && days < NEW_STYLIST_DAYS;
-// HSA status per person (normalized name): 'done' = signed up for an HSA
-// class that has already happened, 'signed' = signed up for one coming up,
-// missing = neither. "HSA" = class type HSA / HSA Cert (classCategory 'hsa').
-function hsaStatusByName(events, hsaSignups) {
-  const today = new Date().toISOString().slice(0, 10);
-  const classes = new Map((events || []).filter(ev => classCategory(ev)?.key === 'hsa').map(ev => [ev.id, ev]));
-  const out = new Map();
-  (hsaSignups || []).forEach(sg => {
-    const cls = classes.get(sg.classId);
-    if (!cls || !sg.name) return;
-    const done = (cls.endDate || cls.date) < today;
-    const key = normalizePersonName(sg.name);
-    const prev = out.get(key);
-    const next = { status: done ? 'done' : 'signed', date: cls.date, type: cls.eventType };
-    // Keep 'done' over 'signed'; among the same kind keep the latest class.
-    if (!prev || (next.status === 'done' && prev.status !== 'done') || (next.status === prev.status && next.date > prev.date)) out.set(key, next);
-  });
-  return out;
-}
+// NEW_STYLIST_DAYS / stylistStage live in src/sixtyDay.js (2026-12-17).
+// HSA / Day 6 status per person: trainingStatusByName in src/sixtyDay.js
+// (Day 6 counts too since 2026-12-17). classKeyOf feeds it classCategory's key.
+const classKeyOf = ev => classCategory(ev)?.key || null;
+// Start times by normalized name, minus anyone leadership took off the 60 Day
+// list (sixty_day_removed: no 60 or 90 tag for them anywhere).
 const HundredDayContext = React.createContext(new Map());
-const hundredDayStarts = roster => {
+const hundredDayStarts = (roster, removed = {}) => {
   const m = new Map();
-  (roster?.employees || []).forEach(e => { const t = Date.parse(e.startDate); if (Number.isFinite(t)) m.set(normalizePersonName(e.name), t); });
+  (roster?.employees || []).forEach(e => { const t = Date.parse(e.startDate); const k = normalizePersonName(e.name); if (Number.isFinite(t) && !removed[k]) m.set(k, t); });
   return m;
 };
+// Green "60 DAY STYLIST" for day 1–60, blue "90 DAY STYLIST" for day 61–90
+// (2026-12-17, user). Only one of the two ever shows.
 function HundredDayTag({ name }) {
   const starts = React.useContext(HundredDayContext);
   const t = starts.get(normalizePersonName(name));
   if (t == null) return null;
   const days = Math.floor((Date.now() - t) / DAY_MS);
-  return isNewStylistDays(days) ? <span className="hundred-tag" title={`Started ${new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}: day ${days + 1} of ${NEW_STYLIST_DAYS}`}>60 DAY STYLIST</span> : null;
+  const stage = stylistStage(days);
+  if (!stage) return null;
+  const started = new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  return stage === 'sixty'
+    ? <span className="hundred-tag" title={`Started ${started}: day ${days + 1} of ${NEW_STYLIST_DAYS}`}>60 DAY STYLIST</span>
+    : <span className="hundred-tag ninety-tag" title={`Started ${started}: day ${days + 1} of ${NINETY_DAY_STYLIST_DAYS}`}>90 DAY STYLIST</span>;
 }
 // The tag itself, the Focus Stylist version of MANAGER. Also carries the
 // 60 Day Stylist tag, so it shows everywhere the focus tag can.
@@ -4972,11 +4971,10 @@ function EmployeeTable({ rows, showStoreCol = true, footer = null, footerLabel =
   );
 }
 
-function EmployeesTab({ report, history, weeklyHistory, dateRange, onDateRangeChange, query, onQuery, managers, employeeRoster, fallbackEmployeesByStore, events, hsaSignups }) {
+// sixty: { count, noClass } for the 60 Day Stylists button (the list moved
+// to its own tab on 2026-12-17; onGoSixty opens it).
+function EmployeesTab({ report, history, weeklyHistory, dateRange, onDateRangeChange, query, onQuery, managers, employeeRoster, sixty = null, onGoSixty = null }) {
   const [sortBy, setSortBy] = useState('sales');
-  const [noHsaOnly, setNoHsaOnly] = useState(false);
-  const [newHireSortBy, setNewHireSortBy] = useState('daysAgo');
-  const [showingNewHires, setShowingNewHires] = useState(false);
   const [focused, setFocused] = useState(null);
   const usingDefaultRange = isReportStale(report) && !(dateRange?.start && dateRange?.end);
   const effectiveRange = usingDefaultRange ? getCurrentMonthRange() : dateRange;
@@ -5026,46 +5024,21 @@ function EmployeesTab({ report, history, weeklyHistory, dateRange, onDateRangeCh
   }, [filtered]);
   const avgFmt = (m, row) => m.key === 'haircuts' ? fmtNum(row.haircuts, 1) : m.key === 'signatureS' ? `${fmtNum(row.signatureSCount, 1)}|${fmt$(row.signatureS)}` : m.fmt(row[m.key], row);
 
-  // "60 Day Stylists" (was "New Hires (last 60 days)") — folded in from the old standalone 60 Day
-  // Employee tab as just another sort option, since it's really the same
-  // employee list narrowed to a different question ("who's new" instead of
-  // "who's ranked how"), not a fundamentally different view.
-  // Each 60 Day Stylist's HSA class status; no class done or signed up for =
-  // highlighted (2026-12-10, user).
-  const newHireRows = useMemo(() => {
-    const hsa = hsaStatusByName(events, hsaSignups);
-    return buildNewHireRows(report, employeeRoster, fallbackEmployeesByStore).map(r => ({ ...r, hsa: hsa.get(normalizePersonName(r.name)) || null }));
-  }, [report, employeeRoster, fallbackEmployeesByStore, events, hsaSignups]);
-  const noHsaCount = newHireRows.filter(r => !r.hsa).length;
-  const newHireFiltered = useMemo(() => {
-    const base = noHsaOnly ? newHireRows.filter(r => !r.hsa) : newHireRows;
-    if (!query.trim()) return base;
-    const q = query.trim().toLowerCase();
-    return base.filter(r =>
-      r.name.toLowerCase().includes(q) ||
-      (r.store || '').toLowerCase().includes(q) ||
-      (r.dl || '').toLowerCase().includes(q)
-    );
-  }, [newHireRows, query, noHsaOnly]);
-  const newHireSorted = useMemo(() => {
-    if (newHireSortBy === 'daysAgo') return [...newHireFiltered].sort((a, b) => a.daysAgo - b.daysAgo);
-    return sortByMetric(newHireFiltered, newHireSortBy, newHireSortBy === 'name' || newHireSortBy === 'store' ? 'asc' : 'desc');
-  }, [newHireFiltered, newHireSortBy]);
-  const newHireUnmatchedCount = newHireFiltered.filter(r => !r.matched).length;
-
   return (
     <div className="tab-content">
       {onDateRangeChange && <DateRangeBar start={dateRange.start} end={dateRange.end} onChange={onDateRangeChange} />}
       {usingDefaultRange && <p className="section-hint">No current weekly report on file — showing month-to-date ({fmtDateLong(effectiveRange.start)}–{fmtDateLong(effectiveRange.end)}) from Sales-Accrual/Attendance imports. Pick a different range above if you want something else.</p>}
-      <button type="button" className={`sixty-cta ${showingNewHires ? 'sixty-cta--on' : ''}`} onClick={() => setShowingNewHires(v => !v)}>
-        <span className="sixty-cta-icon">🌱</span>
-        <span className="sixty-cta-body">
-          <span className="sixty-cta-title">{showingNewHires ? '← Back to all employees' : `60 Day Stylists${employeeRoster ? ` (${newHireRows.length})` : ''}`}</span>
-          <span className="sixty-cta-sub">{showingNewHires ? 'Showing everyone who started in the last 60 days.' : !employeeRoster ? 'Upload Employee Start Dates to see who is new.' : noHsaCount ? `${noHsaCount} not signed up for an HSA class yet · tap to see them` : 'Everyone who started in the last 60 days · tap to see them'}</span>
-        </span>
-        {!showingNewHires && noHsaCount > 0 && <span className="sixty-cta-badge">{noHsaCount} need HSA</span>}
-      </button>
-      {!showingNewHires && employeeAvg && (
+      {onGoSixty && (
+        <button type="button" className="sixty-cta" onClick={onGoSixty}>
+          <span className="sixty-cta-icon">🌱</span>
+          <span className="sixty-cta-body">
+            <span className="sixty-cta-title">{`60 Day Stylists${employeeRoster && sixty ? ` (${sixty.count})` : ''}`} ›</span>
+            <span className="sixty-cta-sub">{!employeeRoster ? 'Upload Employee Start Dates to see who is new.' : sixty?.noClass ? `${sixty.noClass} not signed up for an HSA or Day 6 class yet · tap to open the tab` : 'Everyone who started in the last 60 days · tap to open the tab'}</span>
+          </span>
+          {sixty?.noClass > 0 && <span className="sixty-cta-badge">{sixty.noClass} need HSA</span>}
+        </button>
+      )}
+      {employeeAvg && (
         <div className="emp-avg">
           <p className="emp-avg-title">Average per employee <span>{employeeAvg.n} employees with hours{query.trim() ? ' (matching the search)' : ''} · rates like TSTH and CPC are weighted by hours/cuts · tap a tile to sort by it</span></p>
           <div className="emp-avg-grid">
@@ -5078,89 +5051,16 @@ function EmployeesTab({ report, history, weeklyHistory, dateRange, onDateRangeCh
           </div>
         </div>
       )}
-      <SearchBox value={query} onChange={onQuery} placeholder={showingNewHires ? 'Search employees, stores, or DL…' : 'Search employees or stores…'} />
+      <SearchBox value={query} onChange={onQuery} placeholder="Search employees or stores…" />
       <div className="ledger-head-row">
-        <p className="section-label">
-          {showingNewHires
-            ? `${newHireFiltered.length} 60 Day Stylist${newHireFiltered.length !== 1 ? 's' : ''} (started in the last 60 days)${noHsaOnly ? ' with no HSA class' : ''}`
-            : `${filtered.length} of ${allEmployees.length} employees`}
-        </p>
-        {!showingNewHires && (
-          <select className="sort-select" value={sortBy} onChange={e => setSortBy(e.target.value)}>
-            {[...EMPLOYEE_METRICS, { key: 'name', label: 'Name (A–Z)' }, { key: 'store', label: 'Store (A–Z)' }]
-              .map(o => <option key={o.key} value={o.key}>Sort: {o.label}</option>)}
-          </select>
-        )}
-        {showingNewHires && (
-          <select className="sort-select" value={newHireSortBy} onChange={e => setNewHireSortBy(e.target.value)}>
-            {NEW_HIRE_SORT_OPTIONS.map(o => <option key={o.key} value={o.key}>Sort: {o.label}</option>)}
-          </select>
-        )}
-        <div className="view-toggle">
-          {showingNewHires && employeeRoster && (
-            <button type="button" className={`view-toggle-btn ${noHsaOnly ? 'active' : ''}`} onClick={() => setNoHsaOnly(v => !v)}>
-              {noHsaOnly ? '✓ ' : ''}No HSA class ({noHsaCount})
-            </button>
-          )}
-        </div>
+        <p className="section-label">{`${filtered.length} of ${allEmployees.length} employees`}</p>
+        <select className="sort-select" value={sortBy} onChange={e => setSortBy(e.target.value)}>
+          {[...EMPLOYEE_METRICS, { key: 'name', label: 'Name (A–Z)' }, { key: 'store', label: 'Store (A–Z)' }]
+            .map(o => <option key={o.key} value={o.key}>Sort: {o.label}</option>)}
+        </select>
       </div>
 
-      {showingNewHires ? (
-        !employeeRoster ? (
-          <div className="empty-state">
-            <p className="empty-title">No employee start-date file uploaded</p>
-            <p>Go to Setup → Historical Import (or Upload) and add the "Employee Start Dates" file to see your 60 Day Stylists.</p>
-          </div>
-        ) : (
-          <>
-            {noHsaCount > 0 && (
-              <p className="sixty-hsa-note">⚠ {noHsaCount} of {newHireRows.length} 60 Day Stylist{newHireRows.length !== 1 ? 's have' : ' has'} not done or signed up for an HSA class. They're highlighted below.</p>
-            )}
-            <div className="ledger-scroll">
-              <table className="ledger-table">
-                <thead>
-                  <tr>
-                    <th className="ledger-name-col">Employee</th>
-                    <th className="ledger-text-col">HSA class</th>
-                    <th>Start Date</th><th>Day</th>
-                    <th className="ledger-store-col">Store</th><th className="ledger-store-col">DL</th>
-                    <th>Sales</th><th>Color Sales</th><th>Retail</th><th>CPC</th><th>RPC</th><th>TSTH</th><th>Hours</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {newHireSorted.map((r, i) => (
-                    <tr key={`${r.name}-${i}`} className={r.hsa ? '' : 'sixty-no-hsa'}>
-                      <td className="ledger-name-col">
-                        {r.name}<FocusTag name={r.name} />
-                      </td>
-                      <td className="ledger-text-col">{r.hsa
-                        ? <span className={`sixty-hsa sixty-hsa--${r.hsa.status}`}>{r.hsa.status === 'done' ? '✓ Took' : '📅 Signed up'} · {fmtDateLong(r.hsa.date)}</span>
-                        : <span className="sixty-hsa sixty-hsa--none">Not signed up</span>}</td>
-                      <td>{fmtDateLong(r.startDate)}</td>
-                      <td>{r.daysAgo + 1}</td>
-                      <td className="ledger-store-col">{r.store || '—'}</td>
-                      <td className="ledger-store-col">{r.dl || '—'}</td>
-                      <td>{r.sales != null ? fmt$(r.sales) : '—'}</td>
-                      <td>{r.colorSales != null ? fmt$(r.colorSales) : '—'}</td>
-                      <td>{r.retail != null ? fmt$(r.retail) : '—'}</td>
-                      <td>{r.cpc != null ? fmtNum(r.cpc) : '—'}</td>
-                      <td>{r.rpc != null ? fmtNum(r.rpc) : '—'}</td>
-                      <td className={`ledger-rate ${tsthClass(r.tsth)}`}>{r.tsth != null ? fmtRate(r.tsth) : '—'}</td>
-                      <td>{r.totalHours != null ? fmtNum(r.totalHours, 1) : '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {!newHireSorted.length && <p className="empty-note" style={{ textAlign: 'center' }}>{noHsaOnly && !query.trim() ? 'Every 60 Day Stylist has done or signed up for an HSA class.' : `No 60 Day Stylists match "${query}".`}</p>}
-            {newHireUnmatchedCount > 0 && (
-              <p className="ledger-footnote">
-                ⚠ {newHireUnmatchedCount} of these {newHireUnmatchedCount === 1 ? "person isn't" : "people aren't"} matched in the current Stylist Report yet (no store/sales data) — likely because they haven't had a shift with sales logged, or their name is spelled slightly differently between the two files.
-              </p>
-            )}
-          </>
-        )
-      ) : (
+      {(
         <>
           {activeMetric && (
             <div className="leaderboard-grid">
@@ -6220,62 +6120,8 @@ function DLTab({ report, query, onQuery, history, weeklyHistory, dateRange, onDa
   );
 }
 
-// ─── New hires (folded into the Employees tab as a sort option) ────────────
+// ─── Day length (start-date tags, Tilly) ───────────────────────────────────
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-function buildNewHireRows(report, employeeRoster, fallbackEmployeesByStore) {
-  const now = Date.now();
-  const byName = new Map(); // normalized name -> { store: storeName, metrics: employeeRecord }
-  if (report && !isReportStale(report)) {
-    report.allEmployees.forEach(e => byName.set(normalizeName(e.name), { store: e.store, metrics: e }));
-  } else {
-    Object.entries(fallbackEmployeesByStore || {}).forEach(([code, employees]) => {
-      const storeName = STORE_CODE_TO_NAME[code] || `Store ${code}`;
-      employees.forEach(e => byName.set(normalizeName(e.name), { store: storeName, metrics: e }));
-    });
-  }
-
-  const rows = [];
-  (employeeRoster?.employees || []).forEach(e => {
-    const start = new Date(e.startDate).getTime();
-    const daysAgo = Math.floor((now - start) / DAY_MS);
-    if (!isNewStylistDays(daysAgo)) return;
-
-    const match = byName.get(normalizeName(e.name));
-    let storeName = null, leaderInfo = null, metrics = {};
-    if (match) {
-      storeName = match.store;
-      const storeCode = getCodeForStoreName(match.store);
-      leaderInfo = storeCode ? getLeaderForStoreCode(storeCode) : null;
-      metrics = match.metrics;
-    }
-
-    rows.push({
-      name: e.name,
-      startDate: e.startDate,
-      daysAgo,
-      store: storeName,
-      dl: leaderInfo ? leaderInfo.leaderName : null,
-      matched: !!match,
-      sales: metrics.sales ?? null,
-      colorSales: metrics.colorSales ?? null,
-      retail: metrics.retail ?? null,
-      cpc: metrics.cpc ?? null,
-      rpc: metrics.rpc ?? null,
-      tsth: metrics.tsth ?? null,
-      totalHours: metrics.totalHours ?? null,
-    });
-  });
-  return rows;
-}
-
-const NEW_HIRE_SORT_OPTIONS = [
-  { key: 'daysAgo', label: 'Newest first' },
-  { key: 'name', label: 'Name (A–Z)' },
-  { key: 'store', label: 'Store (A–Z)' },
-  { key: 'sales', label: 'Sales' },
-  { key: 'tsth', label: 'TSTH' },
-];
 
 // ─── Goals tab ──────────────────────────────────────────────────────────────
 // ─── Gift Cards tab (owner-only) ────────────────────────────────────────────
@@ -6886,8 +6732,8 @@ function scRangeStart(key) {
 }
 // savedId/savedKey/sent: set once the form has been saved by a Send button
 // (2026-12-03), so the other Send buttons reuse the same visit.
-const scEmptyForm = () => ({ code: '', date: scLocalToday(), manager: '', team: '', answers: {}, notes: {}, photos: {}, followUp: '', savedId: null, savedKey: null, sent: {} });
-const scFormKey = f => JSON.stringify([f.code, f.date, f.manager, f.team, f.answers, f.notes, f.photos, f.followUp]);
+const scEmptyForm = () => ({ code: '', date: scLocalToday(), manager: '', team: '', answers: {}, notes: {}, photos: {}, followUp: '', shoutouts: '', savedId: null, savedKey: null, sent: {} });
+const scFormKey = f => JSON.stringify([f.code, f.date, f.manager, f.team, f.answers, f.notes, f.photos, f.followUp, f.shoutouts]);
 // The three Shear Check send buttons (api/_salon-check.js handleSalonCheckEmail).
 const SC_SEND = [
   { to: 'exec', label: () => 'Executive Team', sub: 'Leadership' },
@@ -6969,10 +6815,15 @@ function ScPhotoStrip({ paths, urls, onRemove }) {
 
 // startCode: a store picked from the Overview snapshot's "Shear Check" button.
 // embedded: shown inside the Worksheets tab rather than as its own tab.
+// The tab (2026-12-17, user): a big "Start a new Shear Check" button at the
+// top opens the form; the rest of the tab is the summary (ShearCheckSummaryView:
+// "No" answers in buckets + shout-outs), with the Scoreboard and Past Visits
+// one tap away. Embedded in Worksheets it still opens straight on the form.
 function ShearCheckTab({ stores, salonChecks, questions, managers, onSave, onEmail, onDelete, onChangeQuestion, canEditQuestions, canPhotos, token, notify, isOwner, userName, startCode = null, embedded = false }) {
-  const [view, setView] = useState('new'); // 'new' | 'scores' | 'visits'
+  const [view, setView] = useState(embedded || startCode || scLoadDraft()?.code ? 'new' : 'summary'); // 'summary' | 'new' | 'scores' | 'visits'
   const visits = useMemo(() => salonCheckList(salonChecks), [salonChecks]);
   const sections = useMemo(() => activeChecklist(questions), [questions]);
+  const draft = view !== 'new' ? scLoadDraft() : null;
   return (
     <div className={embedded ? 'sc-embedded' : 'tab-content'}>
       <div className="sc-head">
@@ -6980,13 +6831,34 @@ function ShearCheckTab({ stores, salonChecks, questions, managers, onSave, onEma
           <p className="lease-card-title sc-title">✂️ Shear Check</p>
           <p className="section-hint sc-sub">Salon visit checklist. Score = Yes ÷ (Yes + No); N/A doesn't count.</p>
         </div>
-        <div className="view-toggle">
-          <button type="button" className={`view-toggle-btn ${view === 'new' ? 'active' : ''}`} onClick={() => setView('new')}>New Visit</button>
+        {embedded && (
+          <div className="view-toggle">
+            <button type="button" className={`view-toggle-btn ${view === 'new' ? 'active' : ''}`} onClick={() => setView('new')}>New Visit</button>
+            <button type="button" className={`view-toggle-btn ${view === 'scores' ? 'active' : ''}`} onClick={() => setView('scores')}>Scoreboard</button>
+            <button type="button" className={`view-toggle-btn ${view === 'visits' ? 'active' : ''}`} onClick={() => setView('visits')}>Past Visits ({visits.length})</button>
+          </div>
+        )}
+      </div>
+      {!embedded && view !== 'new' && (
+        <button type="button" className="sc-start-big" onClick={() => { setView('new'); window.scrollTo(0, 0); }}>
+          <span className="sc-start-icon">✂️</span>
+          <span className="sc-start-body">
+            <span className="sc-start-title">{draft?.code ? 'Finish your Shear Check' : 'Start a new Shear Check'}</span>
+            <span className="sc-start-sub">{draft?.code ? `Unfinished: ${STORE_CODE_TO_NAME[draft.code] || draft.code}, ${fmtDateLong(draft.date)}` : 'Walk the salon and mark each item Yes / No / N/A'}</span>
+          </span>
+          <span className="sc-start-go">›</span>
+        </button>
+      )}
+      {!embedded && (
+        <div className="view-toggle sc-sub-toggle">
+          {view === 'new' && <button type="button" className="view-toggle-btn active">New Visit</button>}
+          <button type="button" className={`view-toggle-btn ${view === 'summary' ? 'active' : ''}`} onClick={() => setView('summary')}>Summary</button>
           <button type="button" className={`view-toggle-btn ${view === 'scores' ? 'active' : ''}`} onClick={() => setView('scores')}>Scoreboard</button>
           <button type="button" className={`view-toggle-btn ${view === 'visits' ? 'active' : ''}`} onClick={() => setView('visits')}>Past Visits ({visits.length})</button>
         </div>
-      </div>
-      {view === 'new' && <ShearCheckForm startCode={startCode} stores={stores} visits={visits} sections={sections} managers={managers} onSave={onSave} onEmail={onEmail} onChangeQuestion={onChangeQuestion} canEditQuestions={canEditQuestions} canPhotos={canPhotos} token={token} notify={notify} userName={userName} onSaved={() => setView('visits')} />}
+      )}
+      {view === 'new' && <ShearCheckForm startCode={startCode} stores={stores} visits={visits} sections={sections} managers={managers} onSave={onSave} onEmail={onEmail} onChangeQuestion={onChangeQuestion} canEditQuestions={canEditQuestions} canPhotos={canPhotos} token={token} notify={notify} userName={userName} onSaved={() => setView(embedded ? 'visits' : 'summary')} />}
+      {view === 'summary' && <ShearCheckSummaryView visits={visits} />}
       {view === 'scores' && <ShearCheckScores stores={stores} visits={visits} />}
       {view === 'visits' && <ShearCheckVisits stores={stores} visits={visits} onEmail={onEmail} onDelete={onDelete} isOwner={isOwner} canPhotos={canPhotos} token={token} />}
     </div>
@@ -7067,7 +6939,7 @@ function ShearCheckForm({ startCode, stores, visits, sections, managers, onSave,
     const prior = visits.find(v => v.id === id);
     const answers = Object.fromEntries(Object.entries(form.answers).filter(([, a]) => a));
     const visit = {
-      id, code: form.code, date: form.date, manager: form.manager, team: form.team, answers, notes: form.notes, photos: form.photos, followUp: form.followUp, by: userName,
+      id, code: form.code, date: form.date, manager: form.manager, team: form.team, answers, notes: form.notes, photos: form.photos, followUp: form.followUp, shoutouts: form.shoutouts || '', by: userName,
       savedAt: prior?.savedAt || new Date().toISOString(),
       ...(prior?.emails ? { emails: prior.emails } : {}),
       ...(prior?.emailedAt ? { emailedAt: prior.emailedAt, emailedTo: prior.emailedTo } : {}),
@@ -7188,6 +7060,10 @@ function ShearCheckForm({ startCode, stores, visits, sections, managers, onSave,
         ))}
       </div>
 
+      <div className="sc-card sc-shoutouts">
+        <p className="sc-section-title">🎉 Shout-outs</p>
+        <textarea className="text-input sc-follow" rows={3} value={form.shoutouts || ''} onChange={e => set({ shoutouts: e.target.value })} placeholder="What did the team do well? Who deserves a shout-out?" />
+      </div>
       <div className="sc-card">
         <p className="sc-section-title">Follow Up for Next Visit</p>
         <textarea className="text-input sc-follow" rows={4} value={form.followUp} onChange={e => set({ followUp: e.target.value })} placeholder="What should be checked on next time?" />
@@ -7365,6 +7241,7 @@ function ShearCheckVisits({ stores, visits, onEmail, onDelete, isOwner, canPhoto
                     {canPhotos && <ScPhotoStrip paths={v.photos?.[sec.id] || []} urls={photoUrls} />}
                   </div>
                 ))}
+                {v.shoutouts && <div className="sc-last-follow sc-shout-line"><strong>🎉 Shout-outs:</strong> {v.shoutouts}</div>}
                 {v.followUp && <div className="sc-last-follow"><strong>Follow up for next visit:</strong> {v.followUp}</div>}
                 <div className="sc-send sc-send--visit">
                   <p className="sc-send-title">Send this report</p>
@@ -10259,11 +10136,12 @@ function buildAIContext(report, fallbackEmployeesByStore, history, weeklyHistory
     const now = Date.now();
     const byName = new Map();
     currentAllEmployees.forEach(e => byName.set(normalizeName(e.name), e));
-    const hsaByName = hsaStatusByName(events, hsaSignups);
+    const hsaByName = trainingStatusByName(events, hsaSignups, classKeyOf);
     employeeRoster.employees.forEach(e => {
       const daysAgo = Math.floor((now - new Date(e.startDate).getTime()) / DAY_MS);
       const hsa = hsaByName.get(normalizePersonName(e.name));
-      const tag = isNewStylistDays(daysAgo) ? ` (60 DAY STYLIST, day ${daysAgo + 1}; HSA: ${hsa ? `${hsa.status === 'done' ? 'took' : 'signed up for'} ${hsa.type} ${hsa.date}` : 'NOT signed up for an HSA class'})` : '';
+      const stage = stylistStage(daysAgo);
+      const tag = stage === 'sixty' ? ` (60 DAY STYLIST, day ${daysAgo + 1}; HSA / Day 6: ${hsa ? `${hsa.status === 'done' ? 'took' : 'signed up for'} ${hsa.kind} ${hsa.date}` : 'NOT signed up for an HSA or Day 6 class'})` : stage === 'ninety' ? ` (90 DAY STYLIST, day ${daysAgo + 1})` : '';
       const match = byName.get(normalizeName(e.name));
       let storeInfo = '';
       if (match) {
@@ -10717,6 +10595,42 @@ function ViewAsDlPicker({ token, onViewAs, role = 'district_leader' }) {
         </div>
       )}
     </div>
+  );
+}
+
+// Header "View as" dropdown (owner only, 2026-12-17, user): pick any DL or
+// manager by name (no stores listed) and see the site as their login does.
+// Same View As as Setup → Presenter & View As; "My own view" exits.
+function HeaderViewAs({ token, viewing, onViewAs }) {
+  const [people, setPeople] = useState(null);
+  const load = () => {
+    if (people) return;
+    setPeople([]);
+    rosterList(token).then(r => {
+      const list = (r.ok ? r.employees || [] : []).filter(e => (e.role === 'district_leader' || e.role === 'manager') && e.active !== false && (e.storeCodes || []).length);
+      setPeople(list.sort((a, b) => a.name.localeCompare(b.name)));
+    });
+  };
+  useEffect(() => { if (viewing) load(); }, [viewing]);
+  const value = viewing ? `${viewing.role}|${viewing.name}` : '';
+  const pick = v => {
+    if (!v) { onViewAs(null); return; }
+    const p = (people || []).find(e => `${e.role}|${e.name}` === v);
+    if (p) onViewAs({ name: p.name, employeeCode: p.employeeCode, storeCodes: p.storeCodes, role: p.role });
+  };
+  const dls = (people || []).filter(e => e.role === 'district_leader');
+  const mgrs = (people || []).filter(e => e.role === 'manager');
+  return (
+    <label className="header-viewas" title="See the site the way one DL or manager sees it">
+      <span className="header-viewas-label">👁 View as</span>
+      <select value={value} onFocus={load} onMouseDown={load} onTouchStart={load} onChange={e => pick(e.target.value)} aria-label="View the site as">
+        <option value="">{viewing ? '← My own view' : 'Myself'}</option>
+        {people === null || (!people.length && !viewing) ? <option value="" disabled>{people === null ? 'Tap to load names…' : 'Loading…'}</option> : null}
+        {viewing && !people?.some(e => `${e.role}|${e.name}` === value) && <option value={value}>{viewing.name}</option>}
+        {dls.length > 0 && <optgroup label="District Leaders">{dls.map(e => <option key={e.id} value={`${e.role}|${e.name}`}>{e.name}</option>)}</optgroup>}
+        {mgrs.length > 0 && <optgroup label="Managers">{mgrs.map(e => <option key={e.id} value={`${e.role}|${e.name}`}>{e.name}</option>)}</optgroup>}
+      </select>
+    </label>
   );
 }
 
@@ -12177,7 +12091,7 @@ function RewardsSetupTab({ token, showToast }) {
 }
 
 // ─── App ────────────────────────────────────────────────────────────────────
-const TABS = ['Homepage', 'My Numbers', 'News', 'HSA', 'Overview', 'Focus Stores', 'Focus Stylist', 'Shear Check', 'Worksheets', 'DL', 'Team TSTH', 'Scheduling', 'Retail', 'Color Sales', 'Signature Service', 'Gift Cards', 'Coupons', 'Budgets', 'Reviews', 'Employees', 'Weekly', "Tillie's Nest", 'Goals', 'Leases', 'Loss Prevention', 'Setup'];
+const TABS = ['Homepage', 'My Numbers', 'News', 'HSA', 'Overview', 'Focus Stores', 'Focus Stylist', 'Shear Check', 'Worksheets', 'Comb Coaching', 'DL', 'Team TSTH', 'Scheduling', 'Retail', 'Color Sales', 'Signature Service', 'Gift Cards', 'Coupons', 'Budgets', 'Reviews', 'Employees', '60 Day Stylists', 'Weekly', "Tillie's Nest", 'Goals', 'Leases', 'Loss Prevention', 'Setup'];
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState(() => getSession());
@@ -12211,6 +12125,8 @@ export default function App() {
   const [reviews, setReviews] = useState(null);
   const [reviewNotes, setReviewNotes] = useState({});
   const [goldCombs, setGoldCombs] = useState({});
+  // People leadership took off the 60 Day list: { [normalized name]: { name, by, at } }.
+  const [sixtyRemoved, setSixtyRemoved] = useState({});
   const [news, setNews] = useState([]);
   const [newsGroups, setNewsGroups] = useState([]); // [{name, color}], manager-curated order
   const [newsReads, setNewsReads] = useState([]); // [{id, newsId, userName, role, readAt}] — sign-off confirmations for posts with requireSignoff
@@ -12366,8 +12282,10 @@ export default function App() {
       loadScoped('salon_check_questions', token),
       loadScoped('focus_stores', token),
       loadScoped('worksheets', token),
-    ]).then(([reportRes, rosterRes, goalsRes, managersRes, milestoneGoalsRes, reviewNotesRes, goldCombsRes, newsRes, eventsRes, newsGroupsRes, newsReadsRes, hsaSignupsRes, leasesRes, weeklyChunksRes, legacyWeeklyRes, focusStylistsRes, salonChecksRes, salonQuestionsRes, focusStoresRes, worksheetsRes]) => {
+      loadData('sixty_day_removed'),
+    ]).then(([reportRes, rosterRes, goalsRes, managersRes, milestoneGoalsRes, reviewNotesRes, goldCombsRes, newsRes, eventsRes, newsGroupsRes, newsReadsRes, hsaSignupsRes, leasesRes, weeklyChunksRes, legacyWeeklyRes, focusStylistsRes, salonChecksRes, salonQuestionsRes, focusStoresRes, worksheetsRes, sixtyRemovedRes]) => {
       if (cancelled) return;
+      if (sixtyRemovedRes?.data && typeof sixtyRemovedRes.data === 'object') setSixtyRemoved(sixtyRemovedRes.data);
       if (worksheetsRes?.data) setWorksheets(worksheetsRes.data);
       if (focusStoresRes.data) setFocusStores(focusStoresRes.data);
       if (focusStylistsRes.data) setFocusStylists(focusStylistsRes.data);
@@ -12935,6 +12853,32 @@ export default function App() {
     }
     window.scrollTo(0, 0);
   }, [currentUser]);
+  // 60 Day Stylists tab → a Blue / Red Comb Form for one stylist (opens the
+  // Comb Coaching tab on that form). Asks before replacing an unfinished one.
+  const startComb = useCallback((templateId, row) => {
+    const info = worksheetDraftInfo(templateId);
+    if (info?.hasProgress && !window.confirm(`You have an unfinished ${getWorksheet(templateId)?.title} in this browser.\n\nOK = start a new one for ${row.name} (the unfinished one is cleared).\nCancel = stay here.`)) return;
+    setVisitStart({ tab: 'Comb Coaching', template: templateId, code: row.code || '', stylist: row.name });
+    setTab('Comb Coaching');
+    window.scrollTo(0, 0);
+  }, []);
+  // Take someone off (or put back on) the 60 Day list. Owner only (kv-save
+  // lets only the owner write this key); typed-name confirm is in SixtyDayTab.
+  const saveSixtyRemoved = useCallback(async (next, okMsg) => {
+    const prev = sixtyRemoved;
+    setSixtyRemoved(next);
+    const r = await saveData('sixty_day_removed', next);
+    if (isConfigured() && !r.ok) { setSixtyRemoved(prev); showToast(`Not saved: ${r.error}`, 'error'); return; }
+    showToast(okMsg);
+  }, [sixtyRemoved]);
+  const handleRemoveSixty = useCallback((key, name) => {
+    saveSixtyRemoved({ ...sixtyRemoved, [key]: { name, by: currentUser?.name || '', at: new Date().toISOString() } }, `${name} was taken off the 60 Day list.`);
+  }, [sixtyRemoved, saveSixtyRemoved, currentUser]);
+  const handleRestoreSixty = useCallback((key, name) => {
+    const next = { ...sixtyRemoved };
+    delete next[key];
+    saveSixtyRemoved(next, `${name} is back on the 60 Day list.`);
+  }, [sixtyRemoved, saveSixtyRemoved]);
   const handleDeleteWorksheet = useCallback(async (code, id) => {
     const r = await saveScoped(currentUser.token, 'worksheets', { [code]: { [id]: null } });
     if (r.ok) { setWorksheets(r.data || {}); showToast('Worksheet deleted.'); } else showToast(`Could not delete: ${r.error}`, 'error');
@@ -14161,6 +14105,19 @@ export default function App() {
     return { period, through: days[days.length - 1] || null, rows, ratesLoaded: !!rateFor, noRate: [], team: true };
   }, [viewScope]);
 
+  // 60 Day Stylists (src/sixtyDay.js): worked out only on the tabs that show
+  // it; Tilly works it out on demand (sixtyForTilly).
+  const sixtySource = () => {
+    const base = viewScope || presenterData || { history, weeklyHistory, worksheets };
+    const roster = presenterData ? presenterData.employeeRoster : employeeRoster;
+    const signups = presenterData ? presenterData.hsaSignups : hsaSignups;
+    if (!roster) return null;
+    return buildSixtyDayData({ employeeRoster: roster, history: base.history, weeklyHistory: base.weeklyHistory, removed: sixtyRemoved, training: trainingStatusByName(events, signups, classKeyOf), combs: combFormsByName(base.worksheets) });
+  };
+  const needSixty = tab === '60 Day Stylists' || tab === 'Employees' || tab === 'Comb Coaching';
+  const sixtyData = useMemo(() => (currentUser && needSixty ? sixtySource() : null),
+    [currentUser, needSixty, viewScope, presenterData, history, weeklyHistory, worksheets, employeeRoster, hsaSignups, events, sixtyRemoved]);
+
   const handleViewAs = dl => {
     if (!currentUser || currentUser.role !== 'owner') return;
     if (dl) {
@@ -14210,13 +14167,13 @@ export default function App() {
   const canSeeSalonScores = canSalonCheck || u.role === 'manager';
   // The DL tab (every DL group side by side) is owner-only (user, 2026-11-10).
   // Focus Stores is leadership-only (owner role), like Leases.
-  const visibleTabs = TABS.filter(t => (t !== 'Focus Stores' || u.role === 'owner') && (t !== 'DL' || u.role === 'owner') && (t !== 'Setup' || u.role === 'owner') && (t !== 'Goals' || u.role !== 'employee') && (t !== 'Budgets' || u.role !== 'employee') && (t !== 'Leases' || u.role === 'owner') && (t !== 'Gift Cards' || u.role === 'owner' || u.role === 'district_leader') && (t !== 'Loss Prevention' || u.role === 'owner') && (t !== 'Coupons' || u.role === 'owner') && (t !== 'Focus Stylist' || canSeeFocus) && (t !== 'Shear Check' || canSeeSalonScores) && (t !== 'Worksheets' || canSalonCheck) && (t !== 'Team TSTH' || u.role === 'owner' || u.role === 'district_leader' || u.role === 'manager') && (t !== 'Scheduling' || u.role === 'owner' || u.role === 'district_leader' || u.role === 'manager'));
+  const visibleTabs = TABS.filter(t => (t !== 'Focus Stores' || u.role === 'owner') && (t !== 'DL' || u.role === 'owner') && (t !== 'Setup' || u.role === 'owner') && (t !== 'Goals' || u.role !== 'employee') && (t !== 'Budgets' || u.role !== 'employee') && (t !== 'Leases' || u.role === 'owner') && (t !== 'Gift Cards' || u.role === 'owner' || u.role === 'district_leader') && (t !== 'Loss Prevention' || u.role === 'owner') && (t !== 'Coupons' || u.role === 'owner') && (t !== 'Focus Stylist' || canSeeFocus) && (t !== 'Shear Check' || canSeeSalonScores) && (t !== 'Worksheets' || canSalonCheck) && (t !== 'Comb Coaching' || canSalonCheck) && (t !== 'Team TSTH' || u.role === 'owner' || u.role === 'district_leader' || u.role === 'manager') && (t !== 'Scheduling' || u.role === 'owner' || u.role === 'district_leader' || u.role === 'manager'));
   // A live weekly Stylist Report upload is no longer the only way to power
   // these tabs — Sales-Accrual + Attendance historical imports feed the
   // exact same tables via each tab's own current-month fallback (see
   // getCurrentMonthRange). Only actually block on "nothing at all yet".
   const hasHistoricalData = Object.keys(history || {}).length > 0 || Object.keys(weeklyHistory || {}).length > 0;
-  const needsReport = !report && !hasHistoricalData && (historyStatus === 'done' || historyStatus === 'error') && tab !== 'Setup' && tab !== 'Reviews' && tab !== 'Weekly' && tab !== 'Homepage' && tab !== 'My Numbers' && tab !== 'News' && tab !== 'HSA' && tab !== 'Goals' && tab !== 'Leases' && tab !== 'Gift Cards' && tab !== 'Loss Prevention' && tab !== 'Coupons' && tab !== 'Focus Stylist' && tab !== 'Shear Check' && tab !== 'Worksheets' && tab !== 'Focus Stores' && tab !== 'Scheduling';
+  const needsReport = !report && !hasHistoricalData && (historyStatus === 'done' || historyStatus === 'error') && tab !== 'Setup' && tab !== 'Reviews' && tab !== 'Weekly' && tab !== 'Homepage' && tab !== 'My Numbers' && tab !== 'News' && tab !== 'HSA' && tab !== 'Goals' && tab !== 'Leases' && tab !== 'Gift Cards' && tab !== 'Loss Prevention' && tab !== 'Coupons' && tab !== 'Focus Stylist' && tab !== 'Shear Check' && tab !== 'Worksheets' && tab !== 'Comb Coaching' && tab !== '60 Day Stylists' && tab !== 'Focus Stores' && tab !== 'Scheduling';
 
   const d = viewing ? { ...viewScope, news: presenterData ? presenterData.news : news, employeeRoster: presenterData ? presenterData.employeeRoster : employeeRoster, reviewNotes: presenterData ? presenterData.reviewNotes : reviewNotes, goldCombs: presenterData ? presenterData.goldCombs : goldCombs, hsaSignups: presenterData ? presenterData.hsaSignups : hsaSignups, newsReads: presenterData ? presenterData.newsReads : newsReads, pointsSummary: presenterData ? presenterData.pointsSummary : pointsSummary }
     : presenterData
@@ -14270,7 +14227,15 @@ export default function App() {
       + bookedContext({ shiftHistory: d.shiftHistory, apptHistory: d.apptHistory, start: today, end: iso(two), today, storeName: schedStoreName });
   };
   const focusNames = currentFocusNames(d.focusStylists);
-  const hundredStarts = hundredDayStarts(d.employeeRoster);
+  const hundredStarts = hundredDayStarts(d.employeeRoster, presenting ? {} : sixtyRemoved);
+  const sixtyKeys = new Set((sixtyData?.rows || []).map(r => r.key));
+  const sixtyForTilly = () => { const data = sixtyData || sixtySource(); return data ? sixtyDayContext(data) : ''; };
+  const combTilly = () => { const data = sixtyData || sixtySource(); return combContext(d.worksheets, new Set((data?.rows || []).map(r => r.key))); };
+  // Gold Combs from the Reviews tab, for the Comb Coaching tab's shout-outs.
+  const goldCombList = tab === 'Comb Coaching' ? (d.reviews?.reviews || []).filter(r => d.goldCombs?.[reviewKey(r)]).map(r => {
+    const name = STORE_CODE_TO_NAME[r.code] || `Store ${r.code}`;
+    return { key: reviewKey(r), store: name, date: (r.postedAt || '').slice(0, 10), text: r.message || '', stylist: detectEmployeeMention(r.message, (d.fallbackEmployeesByStore || {})[r.code]) };
+  }).sort((a, b) => b.date.localeCompare(a.date)) : [];
 
   return (
     <FocusNamesContext.Provider value={focusNames}>
@@ -14288,6 +14253,7 @@ export default function App() {
         <div className="header-right">
           {viewing && <button className="presenter-pill view-as-pill" onClick={() => handleViewAs(null)} title={`You're seeing the site as this ${viewRoleShort === 'Manager' ? 'Manager' : 'District Leader'} would. Click to go back to your own view.`}>👁 Viewing as {shownUserName} ({viewRoleShort}) · Exit</button>}
           {presenting && <button className="presenter-pill" onClick={() => handleTogglePresenter(false)} title="Presenter mode is on — made-up data. Click to turn off.">🎭 Presenter</button>}
+          {currentUser.role === 'owner' && <HeaderViewAs token={currentUser.token} viewing={viewing ? viewAs : null} onViewAs={handleViewAs} />}
           <span className="header-user">{shownUserName} · {ROLE_LABELS[u.role] || u.role}</span>
           <button className="btn-ghost" onClick={handleLogout}>Log Out</button>
         </div>
@@ -14302,6 +14268,8 @@ export default function App() {
             {historyStatus === 'loading' ? 'Loading sales history… numbers will fill in shortly.' : historyStatus === 'recent' ? 'Loading older sales history… recent weeks are ready; year-over-year and older dates are still filling in.' : 'Loading reviews…'}
           </div>
         )}
+        <DataFeedbackBar token={currentUser.token} tab={tab} viewingAs={viewing ? `${viewAs.name} (${viewRoleShort})` : ''}
+          disabledNote={presenting ? 'Turned off in Presenter Mode.' : viewing ? 'Turned off while viewing as someone else (nothing is sent). Exit View as to send one.' : null} />
         {needsReport && <div className="empty-state"><p className="empty-title">No data yet</p><p>Go to the Setup tab and either upload this week's Stylist Report, or run a Sales-Accrual/Attendance historical import.</p></div>}
         {tab === 'Homepage' && (
           <HomepageTab report={d.report} history={d.history} weeklyHistory={d.weeklyHistory} fallbackEmployeesByStore={d.fallbackEmployeesByStore} news={d.news} events={events} reviews={d.reviews} onOpenNews={handleOpenNews}
@@ -14372,8 +14340,24 @@ export default function App() {
                 isOwner={u.role === 'owner'} userName={u.name} />
             )} />
         )}
+        {tab === 'Comb Coaching' && canSalonCheck && (
+          <CombTab
+            groups={groupStoresByLeader((d.report ? d.report.stores.map(s => ({ name: s.name, code: s.code })) : Object.keys(d.fallbackEmployeesByStore || {}).map(code => ({ code, name: STORE_CODE_TO_NAME[code] || `Store ${code}` }))).sort((a, b) => a.name.localeCompare(b.name)))}
+            worksheets={d.worksheets || {}} history={d.history} weeklyHistory={d.weeklyHistory} goals={d.goals} managers={d.managers}
+            reviews={d.reviews?.reviews || null} goalForRange={goalForRange}
+            onSave={handleSaveWorksheet} onEmail={handleEmailWorksheet} onDelete={handleDeleteWorksheet}
+            notify={showToast} isOwner={u.role === 'owner'} userName={u.name}
+            sixtyKeys={sixtyKeys} goldCombList={goldCombList}
+            start={visitStart?.tab === 'Comb Coaching' ? visitStart : null} onStartUsed={() => setVisitStart(null)} />
+        )}
         {!needsReport && tab === 'Employees' && (report || hasHistoricalData) && (
-          <EmployeesTab report={d.report} history={d.history} weeklyHistory={d.weeklyHistory} dateRange={dateRange} onDateRangeChange={setDateRange} query={queries.Employees} onQuery={v => setQuery('Employees', v)} managers={d.managers} employeeRoster={d.employeeRoster} fallbackEmployeesByStore={d.fallbackEmployeesByStore} events={events} hsaSignups={d.hsaSignups} />
+          <EmployeesTab report={d.report} history={d.history} weeklyHistory={d.weeklyHistory} dateRange={dateRange} onDateRangeChange={setDateRange} query={queries.Employees} onQuery={v => setQuery('Employees', v)} managers={d.managers} employeeRoster={d.employeeRoster}
+            sixty={sixtyData ? { count: sixtyData.rows.length, noClass: sixtyData.rows.filter(r => !r.training).length } : null} onGoSixty={() => { setTab('60 Day Stylists'); window.scrollTo(0, 0); }} />
+        )}
+        {tab === '60 Day Stylists' && (
+          <SixtyDayTab data={sixtyData} hasRoster={!!d.employeeRoster} presenting={presenting || viewing}
+            canRemove={u.role === 'owner'} onRemove={handleRemoveSixty} onRestore={handleRestoreSixty}
+            canComb={canSalonCheck} onStartComb={startComb} />
         )}
         {!needsReport && tab === 'Retail' && (report || hasHistoricalData) && (
           <StoreMetricTab
@@ -14499,7 +14483,7 @@ export default function App() {
       </main>
       <AccountFooter token={currentUser.token} canDelete={currentUser.role !== 'owner' && !viewing && !presenting}
         onDeleted={() => { showToast('Your login was deleted.'); handleLogout(); }} />
-      {SHOW_TILLY &&<AIChatWidget key={`${presenting ? 'chat-presenting' : 'chat-live'}-${viewing ? viewAs.name : ''}`} report={d.report} fallbackEmployeesByStore={d.fallbackEmployeesByStore} history={d.history} weeklyHistory={d.weeklyHistory} goals={d.goals} reviews={d.reviews} employeeRoster={d.employeeRoster} reviewNotes={d.reviewNotes} goldCombs={d.goldCombs} managers={d.managers} milestoneGoals={d.milestoneGoals} news={d.news} events={events} points={d.pointsSummary} hsaSignups={d.hsaSignups} leases={u.role === 'owner' ? d.leases : null} newsReads={d.newsReads} giftCardHistory={u.role === 'owner' ? d.giftCardHistory : null} lpData={u.role === 'owner' ? (d.lpData || lpData) : null} focusStylists={d.focusStylists} salonChecks={d.salonChecks} salonQuestions={salonQuestions} worksheets={d.worksheets} payTracker={viewing ? viewTeamPayTracker : (payTracker || teamPayTracker)} myNumbersSummary={viewing ? null : myNumbersSummary} extraContext={u.role !== 'owner' ? (canSchedule ? schedTilly : null) : () => [schedTilly(), focusStoresContext(d.focusStores, d.goals, (code, mk) => focusMonthSales(mk)?.[code]?.sales || null, getCurrentMonthRange().end, code => STORE_CODE_TO_NAME[code] || `Store ${code}`), viewing ? '' : couponsContext(couponTilly), viewing ? '' : signageContext(screensTilly)].filter(Boolean).join('\n\n')} rankToken={!viewing && (u.role === 'manager' || u.role === 'district_leader') ? currentUser.token : null} />}
+      {SHOW_TILLY &&<AIChatWidget key={`${presenting ? 'chat-presenting' : 'chat-live'}-${viewing ? viewAs.name : ''}`} report={d.report} fallbackEmployeesByStore={d.fallbackEmployeesByStore} history={d.history} weeklyHistory={d.weeklyHistory} goals={d.goals} reviews={d.reviews} employeeRoster={d.employeeRoster} reviewNotes={d.reviewNotes} goldCombs={d.goldCombs} managers={d.managers} milestoneGoals={d.milestoneGoals} news={d.news} events={events} points={d.pointsSummary} hsaSignups={d.hsaSignups} leases={u.role === 'owner' ? d.leases : null} newsReads={d.newsReads} giftCardHistory={u.role === 'owner' ? d.giftCardHistory : null} lpData={u.role === 'owner' ? (d.lpData || lpData) : null} focusStylists={d.focusStylists} salonChecks={d.salonChecks} salonQuestions={salonQuestions} worksheets={d.worksheets} payTracker={viewing ? viewTeamPayTracker : (payTracker || teamPayTracker)} myNumbersSummary={viewing ? null : myNumbersSummary} extraContext={u.role !== 'owner' ? () => [canSchedule ? schedTilly() : '', sixtyForTilly(), canSalonCheck ? combTilly() : '', canSalonCheck ? shearSummaryContext(salonCheckList(d.salonChecks)) : ''].filter(Boolean).join('\n\n') : () => [schedTilly(), sixtyForTilly(), combTilly(), shearSummaryContext(salonCheckList(d.salonChecks)), focusStoresContext(d.focusStores, d.goals, (code, mk) => focusMonthSales(mk)?.[code]?.sales || null, getCurrentMonthRange().end, code => STORE_CODE_TO_NAME[code] || `Store ${code}`), viewing ? '' : couponsContext(couponTilly), viewing ? '' : signageContext(screensTilly)].filter(Boolean).join('\n\n')} rankToken={!viewing && (u.role === 'manager' || u.role === 'district_leader') ? currentUser.token : null} />}
     </div>
     </HundredDayContext.Provider>
     </FocusNamesContext.Provider>

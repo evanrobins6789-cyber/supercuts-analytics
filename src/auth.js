@@ -232,6 +232,13 @@ export function sendMaintenanceRequest(token, storeCode, issue) {
   return postWrite('/api/scoped-data', { action: 'maintenance-request', token, storeCode, issue });
 }
 
+// "See an error in the data?" box (api/_feedback.js): saved + emailed to the
+// owner. postWrite blocks it in presenter mode, like every other write, so
+// a demo can't send a real email.
+export function sendDataFeedback(token, message, tab, viewingAs) {
+  return postWrite('/api/scoped-data', { action: 'data-feedback', token, message, tab, viewingAs });
+}
+
 // Owner-only hourly pay rates (api/_pay-rates.js, locked pay_rates table).
 export function payRatesLoad(token) {
   return postJson('/api/scoped-data', { action: 'pay-rates-load', token });

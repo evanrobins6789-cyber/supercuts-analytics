@@ -14,6 +14,7 @@ import { filterPayload, isOwnerOnlyGoalField, FOCUS_ROLES, SALON_CHECK_ROLES } f
 import { handleFinalizeGoals } from './_finalize-goals.js';
 import { handleSalonCheckEmail, handleSalonCheckPhoto, handleSalonCheckQuestion, cleanSalonCheckPatch, removeDeletedVisitPhotos } from './_salon-check.js';
 import { handleWorksheetEmail, cleanWorksheetPatch } from './_worksheets.js';
+import { handleDataFeedback } from './_feedback.js';
 import { handleMyNumbers } from './_my-numbers.js';
 import { handleTeamNumbers } from './_team-numbers.js';
 import { handlePayRates } from './_pay-rates.js';
@@ -100,6 +101,11 @@ export default async function handler(req, res) {
   // Shear Check section photos (same file).
   if (req.body?.action === 'salon-check-photo') {
     await handleSalonCheckPhoto(req, res);
+    return;
+  }
+  // "See an error in the data?" box at the top of every page (api/_feedback.js).
+  if (req.body?.action === 'data-feedback') {
+    await handleDataFeedback(req, res);
     return;
   }
   // Homepage maintenance requests -> Google Sheet (api/_maintenance.js).

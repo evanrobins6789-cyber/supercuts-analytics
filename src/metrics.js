@@ -95,11 +95,13 @@ export function expandDateRangeDays(start, end) {
 // recomputing tsth/cpc/rpc from those sums — never averaging ratios.
 export function mergeEmployeesInto(targetMap, employees) {
   employees.forEach(e => {
-    if (!targetMap[e.name]) targetMap[e.name] = { name: e.name, sales: 0, colorSales: 0, retail: 0, haircuts: 0, totalHours: 0, signatureS: 0, signatureSCount: 0, otherServices: 0, guests: 0, guestSales: 0 };
+    if (!targetMap[e.name]) targetMap[e.name] = { name: e.name, sales: 0, colorSales: 0, retail: 0, bottles: 0, haircuts: 0, totalHours: 0, signatureS: 0, signatureSCount: 0, otherServices: 0, guests: 0, guestSales: 0 };
     const t = targetMap[e.name];
     t.sales += e.sales || 0;
     t.colorSales += e.colorSales || 0;
     t.retail += e.retail || 0;
+    // Bottles per person: Sales-Accrual uploads from 2026-12-17 on only.
+    t.bottles = (t.bottles || 0) + (e.bottles || 0);
     t.haircuts += e.haircuts || 0;
     t.totalHours += e.totalHours || 0;
     t.signatureS += e.signatureS || 0;
@@ -170,8 +172,8 @@ export function getRangeTotals(history, weeklyHistory, startISO, endISO) {
       }
       if (r.employees && Object.keys(r.employees).length) {
         const sigOnly = Object.entries(r.employees)
-          .filter(([, v]) => v.signatureS || v.signatureSCount || v.guests)
-          .map(([name, v]) => ({ name, signatureS: v.signatureS, signatureSCount: v.signatureSCount, guests: v.guests, guestSales: v.guestSales }));
+          .filter(([, v]) => v.signatureS || v.signatureSCount || v.guests || v.bottles)
+          .map(([name, v]) => ({ name, signatureS: v.signatureS, signatureSCount: v.signatureSCount, guests: v.guests, guestSales: v.guestSales, bottles: v.bottles }));
         if (sigOnly.length) {
           if (!employeesByStore[r.code]) employeesByStore[r.code] = {};
           mergeEmployeesInto(employeesByStore[r.code], sigOnly);

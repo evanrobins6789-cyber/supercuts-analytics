@@ -17,12 +17,17 @@
 //   daterange                { from, to } (ISO dates)
 //   grid                     array of rows, each { [columnId]: string | boolean }.
 //                            With `rowLabels`, row i is that label (not typed).
-//   stylists                 array of { name, actual: { metric: str }, goal: { metric: str } }
+//   stylists                 array of { name, actual: { metric: str }, comment: str }
+//                            (sheets saved before 2026-12-17 have goal: { metric: str }
+//                            instead; it's kept and shown as "Old goals")
+//   choice                   one option id (round buttons, like "circle one")
+//   stylist                  a stylist's name (text, the store's stylists suggested)
 //   note                     fixed text, nothing to fill in
 // `auto` on a field says what picking a store fills in (src/WorksheetsTab.js).
 
 export const WORKSHEET_CATEGORIES = [
   { id: 'salon-visit', title: 'Salon Visit' },
+  { id: 'comb', title: 'Comb Coaching (Blue · Red)' },
 ];
 
 // Metrics the number tables can fill from the dashboard. `key` is the field
@@ -50,6 +55,76 @@ export function fmtWsMetric(m, v) {
 
 const STYLIST_METRICS = ['cuts', 'cph', 'tsth', 'rpc', 'cpc', 'ss'];
 const ta = (id, label, hint, extra = {}) => ({ id, type: 'textarea', label, hint, ...extra });
+
+// ─── Comb Coaching forms (2026-12-17) ────────────────────────────────────
+// The printed BLUE COMB FORM.pdf / RED COMB FORM.pdf, from the "Comb Coaching
+// System" leaders' guide (Downloads/Comb Coaching System.pdf). Same fields as
+// the paper: date of feedback, salon, stylist, origin (circle one), summary of
+// discussion & goals, how can I "WOW" next time, signatures, discussion date
+// (= the form's own date), which occurrence (circle one). Added on the site:
+// the occurrence is suggested from the stylist's earlier forms, and a "coaching
+// step completed" check, so follow-through can be tracked (the guide: "the
+// form means nothing if the support doesn't follow"). The Gold Comb has no
+// form: it's given on the Reviews tab.
+export const COMB_ORIGINS = [
+  { id: 'google', label: 'Google' },
+  { id: 'zenoti', label: 'Zenoti' },
+  { id: 'contact', label: 'Contact Us' },
+  { id: 'insalon', label: 'In Salon' },
+  { id: 'redo', label: 'Redo' },
+  { id: 'facebook', label: 'Facebook' },
+];
+// Standard support path per occurrence (guide page 4).
+export const COMB_STEPS = {
+  blue: [
+    { id: '1', label: '1st form', step: 'Rewatch the technical video of the haircut in Education Playground' },
+    { id: '2', label: '2nd form', step: 'Live Feed refresher in Education Playground (the stylist enrolls on their own account)' },
+    { id: '3', label: '3rd form', step: 'Day 6 or more hands-on support (the DL enrolls the stylist in Day 6)' },
+    { id: '4', label: '4th form', step: 'HSA return for retraining (the DL enrolls the stylist in an HSA class)' },
+  ],
+  red: [
+    { id: '1', label: '1st form', step: 'Rewatch the Service Excellence videos in Education Playground' },
+    { id: '2', label: '2nd form', step: 'Attend a DL-led Best in Class meeting' },
+  ],
+};
+// Comb forms are due within 7 days of the feedback date (guide page 4).
+export const COMB_DAYS_TO_COMPLETE = 7;
+export const isCombTemplate = t => !!(t && t.comb);
+function combForm({ id, comb, title, kind, sub, steps }) {
+  return {
+    id, comb, category: 'comb', title, kind, sub,
+    tagline: '“This form exists because we believe in you — and we want to help you win.”',
+    dateLabel: 'Discussion Date',
+    sections: [
+      {
+        id: 'info', title: 'Form Info', fields: [
+          { id: 'stylist', type: 'stylist', label: 'Stylist Name' },
+          { id: 'feedbackDate', type: 'date', label: 'Date of Feedback' },
+          { id: 'origin', type: 'choice', label: 'Origin of Feedback (circle one)', options: COMB_ORIGINS },
+        ],
+      },
+      { id: 'discussion', title: 'Summary of Discussion & Goals', fields: [ta('summary', '', 'What happened, what the stylist shared about the service, and the clear goals you set together. Facts, not emotion.', { rows: 6 })] },
+      { id: 'wow', title: 'How Can I “WOW” Next Time', fields: [ta('wow', '', 'What the stylist will do differently next time.', { rows: 5 })] },
+      {
+        id: 'occurrence', title: 'Which Form Is This? · Coaching Step', fields: [
+          { id: 'occurrence', type: 'choice', label: 'Circle one', options: steps.map(s => ({ id: s.id, label: s.label })), auto: 'occurrence' },
+          { id: 'stepNote', type: 'note', text: `Coaching steps: ${steps.map(s => `${s.label}: ${s.step}`).join(' · ')}` },
+          { id: 'stepDone', type: 'checks', label: 'Follow-up', options: [{ id: 'done', label: 'Coaching step completed' }] },
+          { id: 'stepDoneDate', type: 'date', label: 'Date the coaching step was completed' },
+        ],
+      },
+      {
+        id: 'sign', title: 'Signatures', fields: [
+          { id: 'stylistSignature', type: 'text', label: 'Stylist Signature', placeholder: 'Stylist types their name' },
+          { id: 'managerSignature', type: 'text', label: 'Manager Signature', placeholder: 'Manager types their name' },
+          { id: 'dlSignature', type: 'text', label: 'DL Signature', placeholder: 'DL types their name', auto: 'dl' },
+        ],
+      },
+    ],
+  };
+}
+// The support step for an occurrence id on a comb template, or null.
+export const combStepFor = (template, occurrence) => (COMB_STEPS[template?.comb] || []).find(s => s.id === String(occurrence)) || null;
 
 export const WORKSHEETS = [
   {
@@ -116,10 +191,12 @@ export const WORKSHEETS = [
           ta('salonPerformance', 'Salon Performance', 'Review salon performance against established goals. Identify successes and opportunities and develop strategies to improve business results.'),
           ta('individualPerformance', 'Individual Performance & Goal Setting', 'Review Salon Manager and individual stylist performance. Verify measurable goals are established, progress is monitored and appropriate coaching is taking place.'),
           { id: 'perfRange', type: 'daterange', label: 'Date Range (from / to)', auto: 'range' },
-          { id: 'salonMetrics', type: 'grid', label: 'Salon Performance & Goals', auto: 'salonMetrics', rowLabels: ['cuts', 'cph', 'tsth', 'rpc', 'cpc', 'ss'], columns: [{ id: 'actual', label: 'Actual' }, { id: 'goal', label: 'Goal' }] },
-          { id: 'managerName', type: 'text', label: 'Salon Manager Performance & Goals: Manager Name', auto: 'manager' },
-          { id: 'managerMetrics', type: 'grid', label: 'Manager metrics', auto: 'managerMetrics', rowLabels: ['cuts', 'cph', 'tsth', 'rpc', 'cpc', 'ss'], columns: [{ id: 'actual', label: 'Actual' }, { id: 'goal', label: 'Goal' }] },
-          { id: 'stylists', type: 'stylists', label: 'Individual Stylist Performance & Goals', hint: 'Record Actual and Goal for each applicable metric.', metrics: STYLIST_METRICS, rows: 5, maxRows: 25, auto: 'stylists' },
+          // "Goal" columns became open "Comments" (user, 2026-12-17). The column
+          // id stays 'goal' so sheets saved before then keep what was typed.
+          { id: 'salonMetrics', type: 'grid', label: 'Salon Performance & Comments', auto: 'salonMetrics', rowLabels: ['cuts', 'cph', 'tsth', 'rpc', 'cpc', 'ss'], columns: [{ id: 'actual', label: 'Current' }, { id: 'goal', label: 'Comments', wide: true }] },
+          { id: 'managerName', type: 'text', label: 'Salon Manager Performance & Comments: Manager Name', auto: 'manager' },
+          { id: 'managerMetrics', type: 'grid', label: 'Manager metrics', auto: 'managerMetrics', rowLabels: ['cuts', 'cph', 'tsth', 'rpc', 'cpc', 'ss'], columns: [{ id: 'actual', label: 'Current' }, { id: 'goal', label: 'Comments', wide: true }] },
+          { id: 'stylists', type: 'stylists', label: 'Individual Stylist Performance & Comments', hint: 'Current numbers are filled in from the dashboard. Type comments for each stylist.', metrics: STYLIST_METRICS, rows: 5, maxRows: 25, auto: 'stylists' },
           { id: 'targetDate', type: 'date', label: 'Target date for achieving goals' },
           ta('growthSteps', 'Business Growth & Action Steps', 'Identify the salon’s greatest business opportunity. Establish specific behaviors, coaching opportunities and action steps necessary to achieve the established goals.', { rows: 5 }),
         ],
@@ -192,9 +269,9 @@ export const WORKSHEETS = [
       { id: 'w3', title: '3. Guest Experience – Earn the Return', fields: [ta('guest', '', 'What behaviors do I need to reinforce with my team?', { auto: 'reviewsHint' })] },
       { id: 'w4', title: '4. Scheduling, Staffing & Recruitment', fields: [ta('scheduling', '', 'What actions do I need to take?')] },
       {
-        id: 'w5', title: '5. Business Performance & Goals', fields: [
+        id: 'w5', title: '5. Business Performance & Comments', fields: [
           { id: 'perfRange', type: 'daterange', label: 'Numbers for (from / to)', auto: 'range' },
-          { id: 'metrics', type: 'grid', label: '', auto: 'salonMetrics', rowLabels: ['sales', 'cuts', 'bottles', 'rpc', 'cpc', 'plusOnes', 'ss'], columns: [{ id: 'actual', label: 'Current' }, { id: 'goal', label: 'Goal' }] },
+          { id: 'metrics', type: 'grid', label: '', auto: 'salonMetrics', rowLabels: ['sales', 'cuts', 'bottles', 'rpc', 'cpc', 'plusOnes', 'ss'], columns: [{ id: 'actual', label: 'Current' }, { id: 'goal', label: 'Comments', wide: true }] },
           ta('plan', 'What is my plan to improve performance?', ''),
         ],
       },
@@ -218,6 +295,16 @@ export const WORKSHEETS = [
       },
     ],
   },
+  combForm({
+    id: 'blue-comb', comb: 'blue', title: 'Blue Comb Form', kind: 'Technical Support',
+    sub: 'Technical Support · a service needed adjustment or refinement (any technical redo, adjustment or technical guest feedback)',
+    steps: COMB_STEPS.blue,
+  }),
+  combForm({
+    id: 'red-comb', comb: 'red', title: 'Red Comb Form', kind: 'Guest Experience Support',
+    sub: 'Guest Experience Support · a guest interaction or customer service moment didn’t meet expectations',
+    steps: COMB_STEPS.red,
+  }),
 ];
 
 export const getWorksheet = id => WORKSHEETS.find(w => w.id === id) || null;
@@ -244,6 +331,10 @@ export function previousFollowUpText(template, prev) {
 // One-line summary of a saved worksheet, for lists and Tilly.
 export function worksheetHeadline(t, ws) {
   const v = ws.values || {};
+  if (isCombTemplate(t)) {
+    const occ = combStepFor(t, v.occurrence);
+    return [v.stylist || 'No stylist named', occ?.label, (v.summary || '').slice(0, 140)].filter(Boolean).join(' · ');
+  }
   const pri = (v.actionPlan || v.commitments || []).map(r => (r.priority || r.action || '').trim()).filter(Boolean);
   return pri.length ? pri.join('; ') : (v.summary || v.plan || '').slice(0, 160);
 }
@@ -259,7 +350,8 @@ export function cleanWorksheetValues(template, values) {
   worksheetFields(template).forEach(f => {
     const v = src[f.id];
     if (f.type === 'note' || v == null) return;
-    if (f.type === 'text') { const t = s(v, 300).trim(); if (t) out[f.id] = t; }
+    if (f.type === 'text' || f.type === 'stylist') { const t = s(v, 300).trim(); if (t) out[f.id] = t; }
+    else if (f.type === 'choice') { if (typeof v === 'string' && f.options.some(o => o.id === v)) out[f.id] = v; }
     else if (f.type === 'textarea') { const t = s(v, 5000).trim(); if (t) out[f.id] = t; }
     else if (f.type === 'date') { const t = isoOr(v); if (t) out[f.id] = t; }
     else if (f.type === 'checks') { if (Array.isArray(v)) { const ok = new Set(f.options.map(o => o.id)); const list = [...new Set(v)].filter(x => ok.has(x)); if (list.length) out[f.id] = list; } }
@@ -286,8 +378,11 @@ export function cleanWorksheetValues(template, values) {
           const a = s(r?.actual?.[m], 40).trim(); if (a) row.actual[m] = a;
           const g = s(r?.goal?.[m], 40).trim(); if (g) row.goal[m] = g;
         });
+        const c = s(r?.comment, 1000).trim();
+        if (c) row.comment = c;
+        if (!Object.keys(row.goal).length) delete row.goal;
         return row;
-      }).filter(r => r.name || Object.keys(r.actual).length || Object.keys(r.goal).length);
+      }).filter(r => r.name || Object.keys(r.actual).length || (r.goal && Object.keys(r.goal).length) || r.comment);
       if (rows.length) out[f.id] = rows;
     }
   });
@@ -305,7 +400,8 @@ export function worksheetList(worksheets) {
 // latest of each kind with its commitments and the key notes. `storeName`
 // and `dlFor` come from the caller.
 export function worksheetsContext(worksheets, storeName, dlFor) {
-  const list = worksheetList(worksheets);
+  // Comb forms have their own block (combContext in src/combForms.js).
+  const list = worksheetList(worksheets).filter(w => !isCombTemplate(getWorksheet(w.template)));
   if (!list.length) return '';
   const cut = (x, n = 300) => (x && x.length > n ? `${x.slice(0, n)}…` : x || '');
   const lines = [`WORKSHEETS (the Worksheets tab, category "Salon Visit": the "Salon Visit Report" a DL fills out at a salon visit, and "Manager Follow Up" (the Salon Leader Visit Worksheet) with the salon manager's own commitments until the next visit. The Shear Check checklist is also reachable from this tab, but its visits are listed under SHEAR CHECK SALON VISITS. Filled out on the site; picking a store fills in salon/DL/manager, the performance numbers and the goals on file. Each can be emailed to Leadership, the store's DL, and/or the store's manager). ${list.length} saved.`];

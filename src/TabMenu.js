@@ -8,9 +8,9 @@ import { loadTabFavorites, saveTabFavorites } from './auth';
 // so it can't go missing from the menu.
 export const TAB_GROUPS = [
   { title: 'Home', tabs: ['Homepage', 'My Numbers', 'News', 'HSA'] },
-  { title: 'Performance', tabs: ['Overview', 'DL', 'Team TSTH', 'Scheduling', 'Employees', 'Weekly', 'Reviews'] },
+  { title: 'Performance', tabs: ['Overview', 'DL', 'Team TSTH', 'Scheduling', 'Employees', '60 Day Stylists', 'Weekly', 'Reviews'] },
   { title: 'Sales', tabs: ['Retail', 'Color Sales', 'Signature Service', 'Gift Cards', 'Coupons'] },
-  { title: 'Coaching', tabs: ['Focus Stores', 'Focus Stylist', 'Shear Check', 'Worksheets', 'Goals', "Tillie's Nest"] },
+  { title: 'Coaching', tabs: ['Focus Stores', 'Focus Stylist', 'Shear Check', 'Worksheets', 'Comb Coaching', 'Goals', "Tillie's Nest"] },
   { title: 'Admin', tabs: ['Budgets', 'Leases', 'Loss Prevention', 'Setup'] },
 ];
 

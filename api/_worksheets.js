@@ -12,7 +12,7 @@
 
 import { createServiceClient, requireSession } from '../src/serverAuth.js';
 import { STORE_CODE_TO_NAME } from '../src/storeDirectory.js';
-import { WS_METRICS, cleanWorksheetValues, getWorksheet } from '../src/worksheets.js';
+import { WS_METRICS, cleanWorksheetValues, getWorksheet, isCombTemplate, combStepFor } from '../src/worksheets.js';
 import { SALON_CHECK_SEND_TO, sendStoreEmail, storeEmailSetupError } from './_salon-check.js';
 import { BRAND, FONT, escapeHtml } from './leaderboard-email.js';
 
@@ -82,7 +82,12 @@ export function buildWorksheetEmail({ ws, storeName, siteUrl }) {
   const fieldHtml = f => {
     const val = v[f.id];
     if (f.type === 'note') return `<div style="font-family:${FONT};font-size:12.5px;font-style:italic;color:${BRAND.inkSoft};margin:8px 0;">${escapeHtml(f.text)}</div>`;
-    if (f.type === 'text' || f.type === 'textarea') return `${label(f.label)}<div style="font-family:${FONT};font-size:13.5px;line-height:1.45;color:#222;">${text(val)}</div>`;
+    if (f.type === 'text' || f.type === 'textarea' || f.type === 'stylist') return `${label(f.label)}<div style="font-family:${FONT};font-size:13.5px;line-height:1.45;color:#222;">${text(val)}</div>`;
+    if (f.type === 'choice') {
+      const picked = f.options.find(o => o.id === val);
+      const step = f.auto === 'occurrence' ? combStepFor(t, val) : null;
+      return `${label(f.label)}<div style="font-family:${FONT};font-size:13.5px;color:#222;">${picked ? `<b>${escapeHtml(picked.label)}</b>${step ? ` &rarr; ${escapeHtml(step.step)}` : ''}` : blank}</div>`;
+    }
     if (f.type === 'date') return `${label(f.label)}<div style="font-family:${FONT};font-size:13.5px;color:#222;">${val ? escapeHtml(fmtDate(val)) : blank}</div>`;
     if (f.type === 'daterange') return `${label(f.label)}<div style="font-family:${FONT};font-size:13.5px;color:#222;">${val?.from || val?.to ? `${escapeHtml(fmtDate(val.from))} &ndash; ${escapeHtml(fmtDate(val.to))}` : blank}</div>`;
     if (f.type === 'checks') {
@@ -101,8 +106,11 @@ export function buildWorksheetEmail({ ws, storeName, siteUrl }) {
     if (f.type === 'stylists') {
       const rows = val || [];
       if (!rows.length) return `${label(f.label)}<div style="font-family:${FONT};font-size:13px;">${blank}</div>`;
-      const body = rows.flatMap(r => ['actual', 'goal'].map((k, i) => `<tr>${i === 0 ? `<td rowspan="2" style="${td}font-weight:600;">${escapeHtml(r.name || '')}</td>` : ''}<td style="${td}color:${BRAND.inkSoft};">${k === 'actual' ? 'Actual' : 'Goal'}</td>${f.metrics.map(m => `<td style="${td}">${escapeHtml(r[k]?.[m] || '')}</td>`).join('')}</tr>`));
-      return `${label(f.label)}${table(['Stylist', 'Type', ...f.metrics.map(m => WS_METRICS[m].label)], body)}`;
+      // One row per stylist: current numbers + comments (2026-12-17). Goals
+      // typed on sheets saved before then show under the name.
+      const oldGoals = r => Object.entries(r.goal || {}).filter(([, x]) => x).map(([m, x]) => `${WS_METRICS[m]?.label || m} ${x}`).join(' · ');
+      const body = rows.map(r => `<tr><td style="${td}font-weight:600;">${escapeHtml(r.name || '')}${oldGoals(r) ? `<div style="font-weight:400;font-size:11.5px;color:${BRAND.inkSoft};">Old goals: ${escapeHtml(oldGoals(r))}</div>` : ''}</td>${f.metrics.map(m => `<td style="${td}">${escapeHtml(r.actual?.[m] || '')}</td>`).join('')}<td style="${td}">${r.comment ? escapeHtml(r.comment).replace(/\n/g, '<br>') : ''}</td></tr>`);
+      return `${label(f.label)}${table(['Stylist', ...f.metrics.map(m => WS_METRICS[m].label), 'Comments'], body)}`;
     }
     return '';
   };
@@ -127,7 +135,8 @@ export function buildWorksheetEmail({ ws, storeName, siteUrl }) {
       </td></tr>
     </table>
   </td></tr></table></body></html>`;
-  return { subject: `${t.title}: ${storeName} (${fmtDate(ws.date)})`, html };
+  const who = isCombTemplate(t) && v.stylist ? `${v.stylist} at ` : '';
+  return { subject: `${t.title}: ${who}${storeName} (${fmtDate(ws.date)})`, html };
 }
 
 export async function handleWorksheetEmail(req, res) {

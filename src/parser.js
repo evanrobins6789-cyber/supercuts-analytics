@@ -1053,7 +1053,7 @@ export async function parseSalesAccrualFile(file) {
     const rec = daily.get(key);
     const employeeFor = name => {
       if (!name) return null;
-      if (!rec.employees[name]) rec.employees[name] = { sales: 0, colorSales: 0, haircuts: 0, retail: 0, signatureS: 0, signatureSCount: 0, otherServices: 0, invoices: new Set(), guestSales: 0 };
+      if (!rec.employees[name]) rec.employees[name] = { sales: 0, colorSales: 0, haircuts: 0, retail: 0, bottles: 0, signatureS: 0, signatureSCount: 0, otherServices: 0, invoices: new Set(), guestSales: 0 };
       return rec.employees[name];
     };
     // "Other Services" — a non-retail, non-gift-card item that isn't Color,
@@ -1074,13 +1074,16 @@ export async function parseSalesAccrualFile(file) {
       if (isSignature) { emp.signatureS += amount; emp.signatureSCount += qty; }
       if (isOther) emp.otherServices += amount;
     };
-    const addRetail = name => {
+    // bottles: product units, per person too (2026-12-17, the 60 Day Stylists
+    // tab). Only rows with a real Item Type of Product count, same as the
+    // store's own bottle count.
+    const addRetail = (name, bottles = 0) => {
       const emp = employeeFor(name);
       // Also counts toward this employee's own `sales` — "Sales" means
       // total revenue (service + retail) app-wide now, same as the live
       // Stylist Report parser above, so a store's per-employee Sales column
       // always sums to the store's own combined Sales total.
-      if (emp) { emp.retail += amount; emp.sales += amount; }
+      if (emp) { emp.retail += amount; emp.sales += amount; emp.bottles += bottles; }
     };
     // Per-product breakdown for the Retail tab's "Products" view — only
     // meaningful when this export has a real Item Type column (the "Product"
@@ -1130,7 +1133,7 @@ export async function parseSalesAccrualFile(file) {
       if (itemType === 'Product') {
         rec.retail += amount;
         rec.bottles += qty;
-        addRetail(soldBy || stylist);
+        addRetail(soldBy || stylist, qty);
         addProduct();
         markInvoice(invoiceNo, code, isoDate, false, false, true);
         countGuest(soldBy || stylist);
@@ -1223,6 +1226,7 @@ export async function parseSalesAccrualFile(file) {
     employees: Object.entries(r.employees).map(([name, v]) => ({
       name, sales: Math.round(v.sales * 100) / 100, colorSales: Math.round(v.colorSales * 100) / 100,
       haircuts: Math.round(v.haircuts * 100) / 100, retail: Math.round(v.retail * 100) / 100,
+      bottles: Math.round(v.bottles * 100) / 100,
       signatureS: Math.round(v.signatureS * 100) / 100,
       signatureSCount: Math.round(v.signatureSCount * 100) / 100,
       otherServices: Math.round(v.otherServices * 100) / 100,
@@ -1314,7 +1318,7 @@ export function mergeSalesIntoHistory(history, salesRecords) {
       products: r.products || {},
       extras: r.extras || {},
       colorItems: r.colorItems || {},
-      employees: mergeEmployeeFields(existing.employees, r.employees || [], ['sales', 'colorSales', 'haircuts', 'retail', 'signatureS', 'signatureSCount', 'otherServices', 'guests', 'guestSales']),
+      employees: mergeEmployeeFields(existing.employees, r.employees || [], ['sales', 'colorSales', 'haircuts', 'retail', 'bottles', 'signatureS', 'signatureSCount', 'otherServices', 'guests', 'guestSales']),
     };
   });
   return next;

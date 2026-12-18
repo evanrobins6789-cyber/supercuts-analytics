@@ -89,6 +89,8 @@ function cleanVisit(id, code, v, employee, sections) {
       manager: str(v.manager, 120),
       team: str(v.team, 400),
       followUp: str(v.followUp, 3000),
+      // What the team did well (2026-12-17), for the tab's shout-outs.
+      ...(str(v.shoutouts, 3000) ? { shoutouts: str(v.shoutouts, 3000) } : {}),
       answers, notes,
       ...(Object.keys(photos).length ? { photos } : {}),
       // This visit's own copy of the questions, so adding or deleting one
@@ -194,6 +196,11 @@ export function buildSalonCheckEmail({ visit, storeName, siteUrl, photoUrls = {}
         <div style="border:1px solid #F0C9C9;background:#FFF6F6;border-radius:8px;padding:10px 14px;font-family:${FONT};font-size:13px;color:#222;">
           <div style="font-weight:700;color:${BRAND.red};margin-bottom:4px;">Needs attention (${noItems.length})</div>
           ${noItems.map(i => `&bull; ${escapeHtml(i.label)}`).join('<br>')}
+        </div></td></tr>` : ''}
+      ${visit.shoutouts ? `<tr><td style="padding:10px 22px 0;">
+        <div style="border:1px solid #BFE3CC;background:#EEF8F1;border-radius:8px;padding:10px 14px;font-family:${FONT};font-size:13px;color:#222;">
+          <div style="font-weight:700;color:${BRAND.green};margin-bottom:4px;">Shout-outs</div>
+          ${escapeHtml(visit.shoutouts).replace(/\n/g, '<br>')}
         </div></td></tr>` : ''}
       ${visit.followUp ? `<tr><td style="padding:10px 22px 0;">
         <div style="border:1px solid #EBDDB0;background:#FBF6E6;border-radius:8px;padding:10px 14px;font-family:${FONT};font-size:13px;color:#222;">

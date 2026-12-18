@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { WORKSHEETS, WORKSHEET_CATEGORIES, WS_METRICS, fmtWsMetric, getWorksheet, previousFollowUpText, worksheetFields, worksheetHeadline, worksheetList } from './worksheets';
+import { WORKSHEETS, WORKSHEET_CATEGORIES, WS_METRICS, fmtWsMetric, getWorksheet, previousFollowUpText, worksheetFields, worksheetHeadline, worksheetList, isCombTemplate, combStepFor, COMB_STEPS } from './worksheets';
 import { getRangeTotals, historyTotalsToReportShape, getStoreCutsPerDay, cpdOf } from './metrics';
 import { getLeaderForStoreCode } from './leaderRoster';
 import { STORE_CODE_TO_NAME } from './storeDirectory';
@@ -115,18 +115,20 @@ function autoValues(template, ctx) {
       const stats = f.auto === 'salonMetrics' ? ctx.stats : ctx.managerStats;
       f.rowLabels.forEach((m, i) => {
         const metric = WS_METRICS[m];
+        // Only the current numbers: the second column is open Comments now
+        // (2026-12-17), so nothing is filled into it.
         if (stats && metric?.key) { const a = fmtWsMetric(metric, stats[metric.key]); if (a) out[`${f.id}|${i}|${f.columns[0].id}`] = a; }
-        const goal = f.auto === 'salonMetrics' ? ctx.goals?.[m] : (m === 'tsth' ? ctx.goals?.tsth : null);
-        if (goal != null) { const g = fmtWsMetric(metric, goal); if (g) out[`${f.id}|${i}|${f.columns[1].id}`] = g; }
       });
     }
     if (f.auto === 'stylists' && ctx.stylists?.length) {
       out[f.id] = ctx.stylists.slice(0, f.maxRows || 25).map(e => ({
         name: e.name,
         actual: Object.fromEntries(f.metrics.map(m => [m, fmtWsMetric(WS_METRICS[m], e[WS_METRICS[m].key])]).filter(([, v]) => v)),
-        goal: ctx.goals?.tsth != null && f.metrics.includes('tsth') ? { tsth: fmtWsMetric(WS_METRICS.tsth, ctx.goals.tsth) } : {},
       }));
     }
+    // Comb forms: which form this is for the stylist (1st, 2nd…), counted
+    // from their earlier forms of the same color.
+    if (f.auto === 'occurrence' && ctx.occurrence) out[f.id] = ctx.occurrence;
   });
   return out;
 }
@@ -151,11 +153,25 @@ function applyAuto(form, next) {
 }
 
 // What the dashboard knows about a store for these dates.
-function buildContext({ code, range, history, weeklyHistory, goals, managers, reviews, goalForRange, prevWs, template }) {
+// Comb forms: earlier forms of this color for the same stylist (any store),
+// before this form's date. Used for the "which form is this" suggestion.
+export function priorCombForms(list, template, stylist, date, selfId) {
+  const who = normalizePersonName(stylist);
+  if (!who) return [];
+  return list.filter(w => w.template === template.id && w.id !== selfId && normalizePersonName(w.values?.stylist) === who && (w.date || '') <= (date || '9999'));
+}
+
+function buildContext({ code, range, history, weeklyHistory, goals, managers, reviews, goalForRange, prevWs, template, wsList, stylist, date, selfId }) {
   if (!code) return null;
   const leader = getLeaderForStoreCode(code);
   const manager = managers?.[code] || '';
   const ctx = { dl: leader?.leaderName || '', manager, defaultRange: defaultWorksheetRange(), previous: previousFollowUpText(template, prevWs) };
+  if (isCombTemplate(template)) {
+    const steps = COMB_STEPS[template.comb] || [];
+    const prior = priorCombForms(wsList || [], template, stylist, date, selfId);
+    ctx.priorComb = prior;
+    if (stylist && steps.length) ctx.occurrence = steps[Math.min(prior.length, steps.length - 1)].id;
+  }
   const from = range?.from; const to = range?.to;
   if (!from || !to || from > to) return ctx;
   const totals = getRangeTotals(history, weeklyHistory, from, to)[code];
@@ -186,31 +202,44 @@ function hintFor(f, ctx) {
   }
   if (f.auto === 'salonMetrics' || f.auto === 'stylists' || f.auto === 'managerMetrics') {
     if (f.auto === 'managerMetrics' && ctx.manager && !ctx.managerStats) return `No numbers found for ${ctx.manager} on these dates; type them in.`;
-    return ctx.stats ? `📊 Actuals filled from the dashboard for ${ctx.rangeLabel}. Goals filled where one is set (Goals tab; TSTH goal = 2× cut price). Change any of them.` : `No sales data on file for ${ctx.rangeLabel}.`;
+    return ctx.stats ? `📊 Current numbers filled from the dashboard for ${ctx.rangeLabel}. Type your comments next to them.` : `No sales data on file for ${ctx.rangeLabel}.`;
   }
   return null;
+}
+// Comb forms: what the stylist's earlier forms say, under the "Circle one".
+function combHint(f, ctx, template) {
+  if (f.auto !== 'occurrence' || !ctx || !isCombTemplate(template)) return null;
+  const prior = ctx.priorComb || [];
+  if (!prior.length) return 'No earlier ' + template.title + 's on file for this stylist, so this is their 1st.';
+  const steps = COMB_STEPS[template.comb] || [];
+  const over = prior.length >= steps.length;
+  return `${prior.length} earlier ${template.title}${prior.length === 1 ? '' : 's'} on file for this stylist (${prior.map(w => fmtLong(w.date)).join(', ')}), so this is form #${prior.length + 1}${over ? `: past the last step on the paper form, so it's marked ${steps[steps.length - 1].label}` : ''}.`;
 }
 
 // ─── tab ──────────────────────────────────────────────────────────────────
 // start: { template, code } from the Overview snapshot (opens that sheet with
 // the store picked). renderShearCheck: the Shear Check tab's own screen, shown
 // here as a third Salon Visit sheet (its visits stay in salon_checks).
+// only: a category id ('comb' on the Comb Coaching tab) to show just those
+// sheets, embedded (no page heading). onSavedView: called when the saved list
+// is shown (the Comb tab uses it to go back to its summary instead).
 export default function WorksheetsTab(props) {
-  const { worksheets, groups, start, renderShearCheck } = props;
+  const { worksheets, groups, start, renderShearCheck, only = null, embedded = false } = props;
   const [view, setView] = useState(start ? (start.template === 'shear-check' ? 'shear' : 'form') : 'pick'); // 'pick' | 'form' | 'shear' | 'saved'
   const [templateId, setTemplateId] = useState(start && start.template !== 'shear-check' ? start.template : null);
-  const [opened, setOpened] = useState(null); // a saved worksheet to edit
-  const list = useMemo(() => worksheetList(worksheets), [worksheets]);
+  const [opened, setOpened] = useState(start?.opened || null); // a saved worksheet to edit
+  const allList = useMemo(() => worksheetList(worksheets), [worksheets]);
+  const list = useMemo(() => (only ? allList.filter(w => getWorksheet(w.template)?.category === only) : allList), [allList, only]);
 
   const startSheet = id => { setTemplateId(id); setOpened(null); setView('form'); window.scrollTo(0, 0); };
   const open = ws => { setTemplateId(ws.template); setOpened(ws); setView('form'); window.scrollTo(0, 0); };
 
   return (
-    <div className="tab-content">
+    <div className={embedded ? 'ws-embedded' : 'tab-content'}>
       <div className="sc-head">
         <div>
-          <p className="lease-card-title sc-title">📝 Worksheets</p>
-          <p className="section-hint sc-sub">Fill out a worksheet on the site, then email it. Picking a store fills in what the dashboard knows.</p>
+          <p className="lease-card-title sc-title">{only === 'comb' ? '🪮 Comb Forms' : '📝 Worksheets'}</p>
+          <p className="section-hint sc-sub">{only === 'comb' ? 'Fill out a Blue or Red Comb Form after the coaching talk. Submit emails it to Leadership, the DL and the manager.' : 'Fill out a worksheet on the site, then email it. Picking a store fills in what the dashboard knows.'}</p>
         </div>
         <div className="view-toggle">
           <button type="button" className={`view-toggle-btn ${view !== 'saved' ? 'active' : ''}`} onClick={() => setView(view === 'shear' ? 'shear' : templateId ? 'form' : 'pick')}>Fill Out</button>
@@ -218,7 +247,7 @@ export default function WorksheetsTab(props) {
         </div>
       </div>
 
-      {view === 'pick' && <WorksheetPicker onPick={startSheet} withShearCheck={!!renderShearCheck} onShearCheck={() => { setTemplateId(null); setView('shear'); window.scrollTo(0, 0); }} />}
+      {view === 'pick' && <WorksheetPicker only={only} onPick={startSheet} withShearCheck={!!renderShearCheck && !only} onShearCheck={() => { setTemplateId(null); setView('shear'); window.scrollTo(0, 0); }} />}
       {view === 'shear' && renderShearCheck && (
         <>
           <button type="button" className="link-btn ws-back" onClick={() => setView('pick')}>‹ All worksheets</button>
@@ -228,20 +257,21 @@ export default function WorksheetsTab(props) {
       {view === 'form' && templateId && (
         <>
           <button type="button" className="link-btn ws-back" onClick={() => { setTemplateId(null); setOpened(null); setView('pick'); }}>‹ All worksheets</button>
-          <WorksheetForm key={`${templateId}-${opened?.id || 'new'}`} {...props} template={getWorksheet(templateId)} opened={opened} list={list} groups={groups}
+          <WorksheetForm key={`${templateId}-${opened?.id || 'new'}`} {...props} template={getWorksheet(templateId)} opened={opened} list={allList} groups={groups}
             startCode={!opened && start?.template === templateId ? start.code : null}
-            onDone={() => { setOpened(null); setView('saved'); }} />
+            startStylist={!opened && start?.template === templateId ? start.stylist || '' : ''}
+            onDone={() => { setOpened(null); setView('saved'); props.onDone?.(); }} />
         </>
       )}
-      {view === 'saved' && <WorksheetSaved {...props} list={list} onOpen={open} />}
+      {view === 'saved' && <WorksheetSaved {...props} list={list} onOpen={open} only={only} />}
     </div>
   );
 }
 
-function WorksheetPicker({ onPick, withShearCheck, onShearCheck }) {
+function WorksheetPicker({ onPick, withShearCheck, onShearCheck, only }) {
   return (
     <div className="ws-picker">
-      {WORKSHEET_CATEGORIES.map(cat => (
+      {WORKSHEET_CATEGORIES.filter(cat => !only || cat.id === only).map(cat => (
         <div key={cat.id} className="sc-card ws-cat">
           <p className="ws-cat-title">{cat.title}</p>
           <div className="ws-cat-grid">
@@ -253,8 +283,8 @@ function WorksheetPicker({ onPick, withShearCheck, onShearCheck }) {
               </button>
             )}
             {WORKSHEETS.filter(w => w.category === cat.id).map(w => (
-              <button key={w.id} type="button" className="ws-pick" onClick={() => onPick(w.id)}>
-                <span className="ws-pick-title">{w.title}</span>
+              <button key={w.id} type="button" className={`ws-pick ${w.comb ? `ws-pick--${w.comb}` : ''}`} onClick={() => onPick(w.id)}>
+                <span className="ws-pick-title">{w.comb === 'blue' ? '🔵 ' : w.comb === 'red' ? '🔴 ' : ''}{w.title}</span>
                 <span className="ws-pick-sub">{w.sub}</span>
                 <span className="ws-pick-go">Fill out ›</span>
               </button>
@@ -266,13 +296,15 @@ function WorksheetPicker({ onPick, withShearCheck, onShearCheck }) {
   );
 }
 
-function WorksheetForm({ template, opened, startCode, list, groups, history, weeklyHistory, goals, managers, reviews, goalForRange, onSave, onEmail, notify, userName, onDone }) {
+function WorksheetForm({ template, opened, startCode, startStylist = '', list, groups, history, weeklyHistory, goals, managers, reviews, goalForRange, onSave, onEmail, notify, userName, onDone }) {
   const [form, setForm] = useState(() => {
     if (opened) {
       const f = { ...emptyForm(template.id), code: opened.code, date: opened.date, values: opened.values || {}, savedId: opened.id, emails: opened.emails || null, noAuto: true, sent: Object.fromEntries(Object.entries(opened.emails || {}).map(([k, e]) => [k, e.to])) };
       return { ...f, savedKey: formKey(f) };
     }
     const draft = loadDraft(template.id);
+    // Started for one stylist (60 Day Stylists / Comb tab): a fresh form.
+    if (startStylist) return { ...emptyForm(template.id), code: startCode || '', values: { stylist: startStylist } };
     // Started from a store's snapshot: keep the draft only if it's that store
     // (App.js already asked before replacing one for another store).
     if (startCode) return draft && draft.code === startCode ? draft : { ...emptyForm(template.id), code: startCode };
@@ -284,8 +316,10 @@ function WorksheetForm({ template, opened, startCode, list, groups, history, wee
   const rangeField = worksheetFields(template).find(f => f.type === 'daterange' && f.auto === 'range');
   const range = (rangeField && form.values[rangeField.id]) || defaultWorksheetRange();
   const prevWs = useMemo(() => list.find(w => w.code === form.code && w.template === template.id && w.id !== form.savedId) || null, [list, form.code, form.savedId, template.id]);
-  const ctx = useMemo(() => buildContext({ code: form.code, range, history, weeklyHistory, goals, managers, reviews, goalForRange, prevWs, template }),
-    [form.code, range.from, range.to, history, weeklyHistory, goals, managers, reviews, goalForRange, prevWs, template]);
+  const stylist = form.values.stylist || '';
+  const ctx = useMemo(() => buildContext({ code: form.code, range, history, weeklyHistory, goals, managers, reviews, goalForRange, prevWs, template, wsList: list, stylist, date: form.date, selfId: form.savedId }),
+    [form.code, range.from, range.to, history, weeklyHistory, goals, managers, reviews, goalForRange, prevWs, template, list, stylist, form.date, form.savedId]);
+  const isComb = isCombTemplate(template);
   useEffect(() => {
     if (form.noAuto || !form.code) return;
     setForm(prev => applyAuto(prev, autoValues(template, ctx)));
@@ -313,8 +347,9 @@ function WorksheetForm({ template, opened, startCode, list, groups, history, wee
   };
   const finish = () => { clearDraft(template.id); onDone(); };
   // Submit = save, then email Leadership + DL + manager (submitToAll).
+  const missing = !form.code ? 'Pick a salon at the top.' : isComb && !stylist.trim() ? 'Type the stylist’s name at the top.' : isComb && !form.values.origin ? 'Circle the origin of the feedback at the top.' : null;
   const submit = async () => {
-    if (!form.code || busy) return;
+    if (missing || busy) return;
     setBusy('submit');
     const key = formKey(form);
     const id = await saveWs();
@@ -327,7 +362,7 @@ function WorksheetForm({ template, opened, startCode, list, groups, history, wee
   const startOver = () => { if (window.confirm('Clear this worksheet and start over?')) { clearDraft(template.id); setForm(emptyForm(template.id)); } };
 
   return (
-    <div className="sc-form ws-form">
+    <div className={`sc-form ws-form ${template.comb ? `ws-form--${template.comb}` : ''}`}>
       <div className="sc-card ws-title-card">
         <p className="ws-sheet-title">{template.title}</p>
         <p className="ws-sheet-sub">{template.sub}</p>
@@ -344,17 +379,23 @@ function WorksheetForm({ template, opened, startCode, list, groups, history, wee
             ))}
           </select>
         </label>
-        <label className="sc-field"><span>Date of Visit</span><input type="date" className="text-input" value={form.date} onChange={e => setForm(prev => ({ ...prev, date: e.target.value }))} /></label>
+        <label className="sc-field"><span>{template.dateLabel || 'Date of Visit'}</span><input type="date" className="text-input" value={form.date} onChange={e => setForm(prev => ({ ...prev, date: e.target.value }))} /></label>
         {template.sections[0].fields.map(f => <WsField key={f.id} f={f} value={form.values[f.id]} onChange={v => setValue(f.id, v)} ctx={ctx} />)}
-        {form.code && prevWs && <p className="sc-dl-line">Last {template.title} for this store: {fmtLong(prevWs.date)}{prevWs.by ? ` by ${prevWs.by}` : ''}.</p>}
-        {!form.code && <p className="sc-dl-line">Pick a store and the worksheet fills in what the dashboard knows.</p>}
+        {isComb && form.values.feedbackDate && form.date && daysBetween(form.values.feedbackDate, form.date) > 7 && (
+          <p className="ws-late">⚠ This is {daysBetween(form.values.feedbackDate, form.date)} days after the feedback. Comb Forms are due within 7 days of the feedback date.</p>
+        )}
+        {!isComb && form.code && prevWs && <p className="sc-dl-line">Last {template.title} for this store: {fmtLong(prevWs.date)}{prevWs.by ? ` by ${prevWs.by}` : ''}.</p>}
+        {!form.code && <p className="sc-dl-line">{isComb ? 'Pick the salon, then type the stylist’s name (the store’s stylists are suggested).' : 'Pick a store and the worksheet fills in what the dashboard knows.'}</p>}
       </div>
 
       {template.sections.slice(1).map(sec => (
         <div key={sec.id} className="sc-card ws-section">
           <p className="ws-sec-title">{sec.title}</p>
           {sec.intro && <p className="ws-intro">{sec.intro}</p>}
-          {sec.fields.map(f => <WsField key={f.id} f={f} value={form.values[f.id]} onChange={v => setValue(f.id, v)} ctx={ctx} />)}
+          {sec.fields.map(f => <WsField key={f.id} f={f} value={form.values[f.id]} onChange={v => setValue(f.id, v)} ctx={ctx} extraHint={combHint(f, ctx, template)} />)}
+          {sec.id === 'occurrence' && isComb && combStepFor(template, form.values.occurrence) && (
+            <p className="ws-comb-step">Coaching step for this form: <strong>{combStepFor(template, form.values.occurrence).step}</strong></p>
+          )}
         </div>
       ))}
 
@@ -363,18 +404,20 @@ function WorksheetForm({ template, opened, startCode, list, groups, history, wee
         <div className="sc-footer-btns">
           {!opened && <button type="button" className="link-btn" onClick={startOver} disabled={!!busy}>Start over</button>}
           {opened && <button type="button" className="link-btn" onClick={finish} disabled={!!busy}>Close without sending</button>}
-          <button type="button" className="sc-btn-save sc-btn-submit" disabled={!form.code || !!busy} onClick={submit}>{busy === 'submit' ? 'Submitting…' : 'Submit'}</button>
+          <button type="button" className="sc-btn-save sc-btn-submit" disabled={!!missing || !!busy} onClick={submit}>{busy === 'submit' ? 'Submitting…' : 'Submit'}</button>
         </div>
-        {!form.code
-          ? <p className="sc-footer-hint">Pick a salon at the top.</p>
-          : <p className="sc-footer-hint">Submit saves this worksheet and emails it to Leadership, {leader ? leader.leaderName : 'the DL (none on file)'} and {form.values.salonLeader || managerName || 'the store manager'}.</p>}
+        {missing
+          ? <p className="sc-footer-hint">{missing}</p>
+          : <p className="sc-footer-hint">Submit saves this {isComb ? 'form' : 'worksheet'} and emails it to Leadership, {leader ? leader.leaderName : 'the DL (none on file)'} and {form.values.salonLeader || managerName || 'the store manager'}.</p>}
       </div>
     </div>
   );
 }
 
-function WsField({ f, value, onChange, ctx }) {
-  const hint = hintFor(f, ctx);
+const daysBetween = (a, b) => Math.round((new Date(`${b}T12:00:00`) - new Date(`${a}T12:00:00`)) / 86400000);
+
+function WsField({ f, value, onChange, ctx, extraHint = null }) {
+  const hint = hintFor(f, ctx) || extraHint;
   const head = (f.label || f.hint) && (
     <>
       {f.label && <span className="ws-label">{f.label}</span>}
@@ -385,6 +428,29 @@ function WsField({ f, value, onChange, ctx }) {
   if (f.type === 'note') return <p className="ws-note">{f.text}</p>;
   if (f.type === 'text') return <label className={`sc-field ${f.wide ? 'sc-field-wide' : ''}`}><span>{f.label}</span><input type="text" className="text-input" value={value || ''} placeholder={f.placeholder || ''} onChange={e => onChange(e.target.value)} /></label>;
   if (f.type === 'date') return <label className="sc-field"><span>{f.label}</span><input type="date" className="text-input" value={value || ''} onChange={e => onChange(e.target.value)} /></label>;
+  if (f.type === 'stylist') {
+    const listId = `ws-stylists-${f.id}`;
+    return (
+      <label className="sc-field">
+        <span>{f.label}</span>
+        <input type="text" className="text-input" list={listId} value={value || ''} placeholder="Start typing a name" onChange={e => onChange(e.target.value)} />
+        <datalist id={listId}>{(ctx?.stylists || []).map(e => <option key={e.name} value={e.name} />)}</datalist>
+      </label>
+    );
+  }
+  if (f.type === 'choice') {
+    return (
+      <div className="ws-field ws-field-wide">
+        {f.label && <span className="ws-label">{f.label}</span>}
+        {dash}
+        <div className="ws-choice" role="radiogroup" aria-label={f.label}>
+          {f.options.map(o => (
+            <button key={o.id} type="button" role="radio" aria-checked={value === o.id} className={`ws-choice-btn ${value === o.id ? 'on' : ''}`} onClick={() => onChange(value === o.id ? '' : o.id)}>{o.label}</button>
+          ))}
+        </div>
+      </div>
+    );
+  }
   if (f.type === 'textarea') {
     return (
       <div className="ws-field">
@@ -455,29 +521,36 @@ function WsGrid({ f, value, onChange, head, dash }) {
   );
 }
 
+// One row per stylist: the current numbers, then open Comments (2026-12-17;
+// it was an Actual row + a Goal row). A sheet saved before then still has its
+// goals: they show under the name as "Old goals".
 function WsStylists({ f, value, onChange, head, dash }) {
-  const rows = value && value.length ? value : Array.from({ length: f.rows || 5 }, () => ({ name: '', actual: {}, goal: {} }));
+  const rows = value && value.length ? value : Array.from({ length: f.rows || 5 }, () => ({ name: '', actual: {} }));
   const set = (i, patch) => { const next = rows.map((r, j) => (j === i ? { ...r, ...patch } : r)); onChange(next); };
-  const setM = (i, kind, m, v) => set(i, { [kind]: { ...(rows[i][kind] || {}), [m]: v } });
+  const setM = (i, m, v) => set(i, { actual: { ...(rows[i].actual || {}), [m]: v } });
+  const oldGoals = r => Object.entries(r.goal || {}).filter(([, v]) => v).map(([m, v]) => `${WS_METRICS[m]?.label || m} ${v}`).join(' · ');
   return (
     <div className="ws-field">
       {head}{dash}
       <div className="ws-table-wrap">
         <table className="ws-table ws-stylist-table">
-          <thead><tr><th>Stylist Name</th><th>Type</th>{f.metrics.map(m => <th key={m}>{WS_METRICS[m].label}</th>)}<th aria-label="Remove" /></tr></thead>
+          <thead><tr><th>Stylist Name</th>{f.metrics.map(m => <th key={m}>{WS_METRICS[m].label}</th>)}<th className="ws-wide">Comments</th><th aria-label="Remove" /></tr></thead>
           <tbody>
-            {rows.map((r, i) => ['actual', 'goal'].map(kind => (
-              <tr key={`${i}-${kind}`} className={kind === 'goal' ? 'ws-goal-row' : ''}>
-                {kind === 'actual' && <td rowSpan={2}><input type="text" className="ws-cell" value={r.name || ''} onChange={e => set(i, { name: e.target.value })} aria-label="Stylist name" /></td>}
-                <td className="ws-row-label">{kind === 'actual' ? 'Actual' : 'Goal'}</td>
-                {f.metrics.map(m => <td key={m}><input type="text" className="ws-cell" value={r[kind]?.[m] || ''} onChange={e => setM(i, kind, m, e.target.value)} aria-label={`${WS_METRICS[m].label} ${kind}`} /></td>)}
-                {kind === 'actual' && <td rowSpan={2} className="ws-narrow"><button type="button" className="sc-q-delete" aria-label="Remove stylist" onClick={() => onChange(rows.filter((_, j) => j !== i))}>✕</button></td>}
+            {rows.map((r, i) => (
+              <tr key={i}>
+                <td>
+                  <input type="text" className="ws-cell" value={r.name || ''} onChange={e => set(i, { name: e.target.value })} aria-label="Stylist name" />
+                  {oldGoals(r) && <span className="ws-old-goals">Old goals: {oldGoals(r)}</span>}
+                </td>
+                {f.metrics.map(m => <td key={m}><input type="text" className="ws-cell" value={r.actual?.[m] || ''} onChange={e => setM(i, m, e.target.value)} aria-label={`${WS_METRICS[m].label} current`} /></td>)}
+                <td className="ws-wide"><textarea className="ws-cell ws-comment" rows={2} value={r.comment || ''} onChange={e => set(i, { comment: e.target.value })} aria-label={`Comments for ${r.name || 'this stylist'}`} /></td>
+                <td className="ws-narrow"><button type="button" className="sc-q-delete" aria-label="Remove stylist" onClick={() => onChange(rows.filter((_, j) => j !== i))}>✕</button></td>
               </tr>
-            )))}
+            ))}
           </tbody>
         </table>
       </div>
-      {rows.length < (f.maxRows || 25) && <button type="button" className="link-btn ws-add" onClick={() => onChange([...rows, { name: '', actual: {}, goal: {} }])}>+ Add stylist</button>}
+      {rows.length < (f.maxRows || 25) && <button type="button" className="link-btn ws-add" onClick={() => onChange([...rows, { name: '', actual: {} }])}>+ Add stylist</button>}
     </div>
   );
 }
@@ -491,7 +564,7 @@ function sentText(w) {
   return names.length ? `Sent to ${names.join(', ')}` : 'Not emailed yet';
 }
 
-function WorksheetSaved({ list, groups, onEmail, onDelete, isOwner, onOpen }) {
+function WorksheetSaved({ list, groups, onEmail, onDelete, isOwner, onOpen, only }) {
   const [code, setCode] = useState('');
   const [kind, setKind] = useState('');
   const [sending, setSending] = useState(null);
@@ -506,7 +579,7 @@ function WorksheetSaved({ list, groups, onEmail, onDelete, isOwner, onOpen }) {
         </select>
         <select className="text-input" value={kind} onChange={e => setKind(e.target.value)}>
           <option value="">All worksheets</option>
-          {WORKSHEETS.map(w => <option key={w.id} value={w.id}>{w.title}</option>)}
+          {WORKSHEETS.filter(w => !only || w.category === only).map(w => <option key={w.id} value={w.id}>{w.title}</option>)}
         </select>
       </div>
       {!shown.length && <p className="empty-note">No saved worksheets{code || kind ? ' match' : ' yet'}.</p>}
