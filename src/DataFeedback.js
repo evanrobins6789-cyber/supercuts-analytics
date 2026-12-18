@@ -1,12 +1,21 @@
 import React, { useState } from 'react';
 import { sendDataFeedback } from './auth';
 
-// "Do you see any errors with the data? Let us know" (2026-12-17, user): a slim
-// bar at the top of every page for every login. Tapping it opens a text box;
-// Send saves it and emails the owner (api/_feedback.js). `disabledNote`:
-// presenter mode / View as, where nothing is sent.
-export default function DataFeedbackBar({ token, tab, viewingAs, disabledNote = null }) {
-  const [open, setOpen] = useState(false);
+// "Do you see any errors with the data? Let us know" (2026-12-17, user). The
+// question is a button in the header next to the logo (DataFeedbackButton,
+// 2026-12-18); tapping it opens this box at the top of the page. Send saves
+// it and emails the owner (api/_feedback.js). `disabledNote`: presenter mode /
+// View as, where nothing is sent. open/setOpen live in App.
+export function DataFeedbackButton({ open, onToggle }) {
+  return (
+    <button type="button" className={`dfb-head-btn ${open ? 'on' : ''}`} onClick={onToggle} aria-expanded={open} title="Do you see any errors with the data? Let us know">
+      <span className="dfb-head-long">🔎 Do you see any errors with the data? <b>Let us know</b></span>
+      <span className="dfb-head-short">🔎 Data error?</span>
+    </button>
+  );
+}
+
+export default function DataFeedbackBar({ token, tab, viewingAs, disabledNote = null, open, setOpen }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null); // null | 'sent' | 'saved'
@@ -20,6 +29,7 @@ export default function DataFeedbackBar({ token, tab, viewingAs, disabledNote = 
     setDone(r.emailed ? 'sent' : 'saved');
     setText('');
   };
+  if (!open) return null;
   if (done) {
     return (
       <div className="dfb dfb--done" role="status">
@@ -27,14 +37,6 @@ export default function DataFeedbackBar({ token, tab, viewingAs, disabledNote = 
         <button type="button" className="link-btn" onClick={() => { setDone(null); setOpen(true); }}>Send another</button>
         <button type="button" className="dfb-x" aria-label="Close" onClick={() => { setDone(null); setOpen(false); }}>✕</button>
       </div>
-    );
-  }
-  if (!open) {
-    return (
-      <button type="button" className="dfb dfb-toggle" onClick={() => setOpen(true)}>
-        <span className="dfb-q">🔎 Do you see any errors with the data?</span>
-        <span className="dfb-cta">Let us know ›</span>
-      </button>
     );
   }
   return (

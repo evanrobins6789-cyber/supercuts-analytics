@@ -41,7 +41,7 @@ import WorksheetsTab, { worksheetDraftInfo, submitToAll } from './WorksheetsTab'
 import SixtyDayTab from './SixtyDayTab';
 import CombTab from './CombTab';
 import ShearCheckSummaryView from './ShearCheckSummaryView';
-import DataFeedbackBar from './DataFeedback';
+import DataFeedbackBar, { DataFeedbackButton } from './DataFeedback';
 import { NEW_STYLIST_DAYS, NINETY_DAY_STYLIST_DAYS, stylistStage, trainingStatusByName, combFormsByName, buildSixtyDayData, sixtyDayContext } from './sixtyDay';
 import { combContext } from './combForms';
 import { shearSummaryContext } from './shearCheckSummary';
@@ -12127,6 +12127,7 @@ export default function App() {
   const [goldCombs, setGoldCombs] = useState({});
   // People leadership took off the 60 Day list: { [normalized name]: { name, by, at } }.
   const [sixtyRemoved, setSixtyRemoved] = useState({});
+  const [feedbackOpen, setFeedbackOpen] = useState(false); // the header's "errors with the data?" box
   const [news, setNews] = useState([]);
   const [newsGroups, setNewsGroups] = useState([]); // [{name, color}], manager-curated order
   const [newsReads, setNewsReads] = useState([]); // [{id, newsId, userName, role, readAt}] — sign-off confirmations for posts with requireSignoff
@@ -14249,6 +14250,7 @@ export default function App() {
       <header className="app-header">
         <div className="header-center">
           <img src={supercutsWordmarkWhite} alt="Supercuts" className="header-logo-img" />
+          <DataFeedbackButton open={feedbackOpen} onToggle={() => { setFeedbackOpen(v => !v); window.scrollTo(0, 0); }} />
         </div>
         <div className="header-right">
           {viewing && <button className="presenter-pill view-as-pill" onClick={() => handleViewAs(null)} title={`You're seeing the site as this ${viewRoleShort === 'Manager' ? 'Manager' : 'District Leader'} would. Click to go back to your own view.`}>👁 Viewing as {shownUserName} ({viewRoleShort}) · Exit</button>}
@@ -14268,7 +14270,7 @@ export default function App() {
             {historyStatus === 'loading' ? 'Loading sales history… numbers will fill in shortly.' : historyStatus === 'recent' ? 'Loading older sales history… recent weeks are ready; year-over-year and older dates are still filling in.' : 'Loading reviews…'}
           </div>
         )}
-        <DataFeedbackBar token={currentUser.token} tab={tab} viewingAs={viewing ? `${viewAs.name} (${viewRoleShort})` : ''}
+        <DataFeedbackBar open={feedbackOpen} setOpen={setFeedbackOpen} token={currentUser.token} tab={tab} viewingAs={viewing ? `${viewAs.name} (${viewRoleShort})` : ''}
           disabledNote={presenting ? 'Turned off in Presenter Mode.' : viewing ? 'Turned off while viewing as someone else (nothing is sent). Exit View as to send one.' : null} />
         {needsReport && <div className="empty-state"><p className="empty-title">No data yet</p><p>Go to the Setup tab and either upload this week's Stylist Report, or run a Sales-Accrual/Attendance historical import.</p></div>}
         {tab === 'Homepage' && (
