@@ -13,7 +13,7 @@ export const LEADER_ROSTER_SECTIONS = [
       { name: "Katie Ingram", storeCodes: ["82025", "82267", "80212", "81038", "8844", "81772"] },
       { name: "Lia Koutsikos", storeCodes: ["80577", "82993", "80651", "8150"] },
       { name: "Lisa Hair", storeCodes: ["80948", "80147", "81673", "82818", "80667", "80719"] },
-      { name: "Nicole Klink", storeCodes: ["80554", "80756", "8900", "80711"] },
+      { name: "Nicole Klink", storeCodes: ["80554", "80756", "8900", "80711", "81098"] }, // 81098 West Lawn added 2026-12-20 (was Laura Kenney's)
     ],
   },
   {
@@ -59,11 +59,13 @@ export function getLeaderForStoreCode(code) {
 // before a roster upload adds it to her employees row.
 // 2026-12-15: Amber Vines took over Enola and Harrisburg. Listed with her own
 // stores so they reach her login before a roster upload adds them.
+// 2026-12-20: Nicole Klink took over West Lawn (81098), same treatment.
 const EXTRA_STORE_ACCESS = [
   { name: "Amber Vines", alsoSeesStoresOf: ["Amber Vines"] },
   { name: "Katie Ingram", alsoSeesStoresOf: ["LouAnne Costanzo (GF)", "Kate Phillips", "Brandy DiGiacomo", "Allie Clifford"] },
   { name: "LouAnne Costanzo (GF)", alsoSeesStoresOf: ["Kate Phillips"] },
   { name: "Brandy DiGiacomo", alsoSeesStoresOf: ["Brandy DiGiacomo"] },
+  { name: "Nicole Klink", alsoSeesStoresOf: ["Nicole Klink"] },
 ];
 
 // "LouAnne Costanzo (GF)" / "Louanne  Costanzo" → "louanne costanzo"

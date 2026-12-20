@@ -59,7 +59,7 @@
 - (2026-12-17) Re-upload the last 60 days of Sales-Accrual so the 60 Day tab's Bottles fill in. Add Day 6 classes to the HSA calendar if they should count.
 - Re-paste `apps-script/leadership-emails.gs` into the leadership Apps Script project (keep RECIPIENTS) and remove Laura Kenney from RECIPIENTS.
 - Re-paste the product-orders Email Reports script (one summary email per run) into the Aug 3 "Untitled project" (keep SHARED_SECRET).
-- Name a replacement DL for Laura Kenney's other 3 stores (82183, 80014, 81098, now "Unassigned"). Amber Vines took 81516 and 80180 on 12-15. Confirm her login 2174 is inactive.
+- Name a replacement DL for Laura Kenney's other 2 stores (82183, 80014, now "Unassigned"; West Lawn 81098 went to Nicole Klink 12-20). Amber Vines took 81516 and 80180 on 12-15. Confirm her login 2174 is inactive.
 - Re-upload Sales-Accrual months via Historical Import (incl. last year) so Avg Ticket switches to ÷ guests. Then re-upload Appointments for My Reputation counts.
 - Upload the manager list (Setup → Employee Access → Make managers from a list) on the live site.
 - Maintenance Request: make the Sheet, deploy the script, add the 2 env vars.
@@ -69,6 +69,8 @@
 - Christina Nole left (12-09): login turned off (user ran the SQL, reported success). Still: name a leader for 80185 / 82179; remove her from Apps Script RECIPIENTS if she's in the live list.
 
 ### Everything else, newest first
+
+**West Lawn 81098 → Nicole Klink (2026-12-20).** It was one of Laura Kenney's 3 "Unassigned" stores; now on Nicole's line in `src/leaderRoster.js` plus a self-entry in `EXTRA_STORE_ACCESS` so her login (employees id 2138, name matches) sees it before a roster upload adds it to her row. Still unassigned: 82183, 80014. Note: an older duplicate row id 798 is named `"Nicole\r\nKlink"` (active, district_leader); `personKey` turns that into "nicoleklink", so it won't get the extra store if she ever signs in on that row. Verified: node lookup + clean build. Not checked with her real login.
 
 **Service key on this PC + Savanah Hill added as Plainsboro manager (2026-12-18).** The user gave the Supabase secret key (`sb_secret_…`, new-style; works as the `apikey` + Bearer header on REST). It's in the git-ignored local `.env` as `SUPABASE_SERVICE_ROLE_KEY`, so Claude can now read/write `employees` and `weekly_report` directly (never commit it, never print it). It was also pasted in chat once; rotate it in Supabase → API Keys if that's a worry. Added `employees` id 2363: `PENDING-savanah-hill`, Savanah Hill, **manager**, store_codes `{80358}` (Plainsboro), active, no PIN yet (she uses Create a Login with her cell, which is on her row; phone numbers stay out of this public repo). Set `store_managers` 80358 = "Savanah Hill" (was empty; other 58 entries untouched). A future full roster upload will deactivate her unless she's in that file. Spelling "Savanah" is as the user typed it.
 
