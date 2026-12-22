@@ -18,7 +18,7 @@ import {
 import { SALON_CHECK_MAX_PHOTOS, activeChecklist, checklistItems, visitChecklist, scoreSalonCheck, salonCheckList, salonCheckPhotoPaths } from './salonCheck';
 import { LP_RULES, parseLpSalesFile, parseLpAttendanceFile, parseLpRegisterFile, mergeLpDays, lpMonthPayload, analyzeLp, lpDefaultRange } from './lossPrevention';
 import { ORDER_RULES, analyzeOrders, classifyOrderItem, isToolItem, NOT_SOLD_DAYS, halfMonthsBack, storeSpendVsBudget, orderBudgetPeriod } from './productOrders';
-import { LEADER_ROSTER_SECTIONS as REAL_LEADER_ROSTER_SECTIONS, getLeaderForStoreCode as realGetLeaderForStoreCode } from './leaderRoster';
+import { LEADER_ROSTER_SECTIONS as REAL_LEADER_ROSTER_SECTIONS, DIRECT_REPORTS, getLeaderForStoreCode as realGetLeaderForStoreCode } from './leaderRoster';
 import { isPresenting, initPresenterMode, setPresenterMode, presenterView, fakeLeaderSections, fakePersonName, initViewAsDl, setViewAsDl, isWriteBlocked, PRESENTER_BLOCKED_ERROR } from './presenter';
 import { filterPayload, filterDailyHistory } from './scopeFilter';
 import { getCodeForStoreName, STORE_CODE_TO_NAME } from './storeDirectory';
@@ -9825,7 +9825,8 @@ function buildAIContext(report, fallbackEmployeesByStore, history, weeklyHistory
   leaderSections().forEach(sec => {
     sec.leaders.forEach(l => {
       const storeNames = l.storeCodes.map(c => STORE_CODE_TO_NAME[c] || `Store ${c}`).join(', ');
-      lines.push(`${l.name} (${sec.role}): ${storeNames}`);
+      const reports = isPresenting() ? null : DIRECT_REPORTS[l.name];
+      lines.push(`${l.name} (${sec.role}): ${storeNames}${reports ? ` — also oversees ${reports.join(', ')} and everyone below them` : ''}`);
     });
   });
   lines.push('');

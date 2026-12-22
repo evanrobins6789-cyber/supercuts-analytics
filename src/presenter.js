@@ -21,6 +21,7 @@
 import { finalizeEmployee, rollupRows } from './metrics';
 import { buildRateLookup } from './payTracker';
 import { scoreSalonCheck, visitChecklist } from './salonCheck';
+import { extraStoreCodesFor } from './leaderRoster';
 
 // ─── Flag ────────────────────────────────────────────────────────────────
 let presenting = false;
@@ -33,6 +34,8 @@ export function isPresenting() { return presenting; }
 // while looking around as a DL can be saved under the owner's login.
 // Also "View as Manager" (2026-11-16): same thing with role 'manager'.
 const VIEW_ROLES = ['district_leader', 'manager'];
+// Same extra stores the server adds to a real login (serverAuth.js withExtraStores).
+const viewAsStores = p => [...new Set([...(p.storeCodes || []).map(String), ...extraStoreCodesFor(p.name)])];
 let viewAsDl = null; // { name, employeeCode, storeCodes, role }
 const viewAsKey = userId => `supercuts_view_as_dl_${userId}`;
 export function getViewAsDl() { return viewAsDl; }
@@ -41,14 +44,14 @@ export function initViewAsDl(user) {
   if (user && user.role === 'owner') {
     try {
       const raw = JSON.parse(localStorage.getItem(viewAsKey(user.id || user.name)) || 'null');
-      if (raw && raw.name && Array.isArray(raw.storeCodes)) v = { name: raw.name, employeeCode: raw.employeeCode || null, storeCodes: raw.storeCodes.map(String), role: VIEW_ROLES.includes(raw.role) ? raw.role : 'district_leader' };
+      if (raw && raw.name && Array.isArray(raw.storeCodes)) v = { name: raw.name, employeeCode: raw.employeeCode || null, storeCodes: viewAsStores(raw), role: VIEW_ROLES.includes(raw.role) ? raw.role : 'district_leader' };
     } catch { v = null; }
   }
   viewAsDl = v;
   return v;
 }
 export function setViewAsDl(user, dl) {
-  const v = user && user.role === 'owner' && dl ? { name: dl.name, employeeCode: dl.employeeCode || null, storeCodes: (dl.storeCodes || []).map(String), role: VIEW_ROLES.includes(dl.role) ? dl.role : 'district_leader' } : null;
+  const v = user && user.role === 'owner' && dl ? { name: dl.name, employeeCode: dl.employeeCode || null, storeCodes: viewAsStores(dl), role: VIEW_ROLES.includes(dl.role) ? dl.role : 'district_leader' } : null;
   viewAsDl = v;
   if (user) {
     try {

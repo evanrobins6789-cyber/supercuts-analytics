@@ -77,8 +77,8 @@ export async function requireSession(supabase, token) {
   return { employee: withExtraStores(employee), error: null };
 }
 
-// Adds the stores a leader also gets to see (leaderRoster.js
-// EXTRA_STORE_ACCESS) to their store_codes. Skipped for plain employees.
+// Adds a leader's roster stores and the stores of everyone below them
+// (leaderRoster.js DIRECT_REPORTS) to their store_codes. Skipped for plain employees.
 // Every scoped read goes through requireSession, so this one spot covers them.
 export function withExtraStores(employee) {
   if (!employee || employee.role === 'employee') return employee;
