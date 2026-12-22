@@ -70,6 +70,15 @@
 
 ### Everything else, newest first
 
+**Shear Check: DLs up front, detailed good and bad buckets (2026-12-22).** User: "need the DL more obvious" and "more detail on the negative and positive buckets".
+- **Summary**: the DL drop-down is now a card per DL at the top (average, stores visited, No's, worst and strongest bucket; DLs with no visits show too). Tap one to filter the page. The DL's name is beside every store. Phones hide the worst/strongest lines except on the selected card.
+- **Bad buckets** open to: No out of checked, by DL, then each item with its area and every store, DL, date and full note, plus "No again" when the store's visit before was also No.
+- **New "What's going right" buckets**: same buckets by % Yes, with by DL, stores with every item Yes, item rates, and praise.
+- **Notes on a Yes are sorted by wording** (`yesNoteKind`, `FIX_RE` / `PRAISE_RE` in src/shearCheckSummary.js): fixes like "Remove Halloween graphics" were listed as praise; they now show in the bad bucket under "Marked Yes, but the note asks for something". It's a keyword guess, so add words there if one lands wrong.
+- Same question in two areas ("Trash emptied") is no longer merged. Scoreboard DL rows are bolder with stores visited; Past Visits has a DL tag and a filter by DL. Presenter mode now fakes the Shout-outs box (it showed real text). Tilly gets the by-DL and Yes-rate lines.
+- Verified: totals match the 26 saved visits (172 No, 636 Yes), the Summary rendered with real data at desktop and phone widths, clean build. Not checked signed in on the live site; Scoreboard and Past Visits only built, not viewed.
+- **Open**: the added question "Mirrors, stylist station and chairs are clean…" counts under Organization (15 of its 32 No's), from the word "station". Ask the user if it should be Cleanliness.
+
 **DL access follows the org chart (2026-12-22).** User gave the December 2026 org chart: each DL sees their own stores plus all stores of everyone below them (Patti Smith uses the Leadership login, ignored). `EXTRA_STORE_ACCESS` is replaced by `DIRECT_REPORTS` in `src/leaderRoster.js` (recursive): Lisa → Jennifer Sutton, Erik; Katie Ingram → Allie, Brandy, LouAnne (→ Kate); Lia → Julie, Katie Stout, Jen Urieta. **To change access, edit the roster or DIRECT_REPORTS there.** Only adds stores, never removes.
 - **Bug fixed**: extras are matched by login name, and Katie Ingram's working login is `"Katie \r\nIngram"` (Nicole's 798 too), so the 12-04/12-10 extras and West Lawn never reached them. `personKey` is now letters only, and `LOGIN_NAMES` maps Evangelia = Lia, Alexandra Clifford-McGinnis = Allie, Julianne = Julie, Katelyn = Kate.
 - **Roster moves from the chart**: Ephrata 82183 → Lia; Sinking Spring 80014 and Shillington 80651 (was Lia's) → Jen Urieta, new Area Supervisor. DL emails for those two now go under her name, so she needs a line in the Apps Script RECIPIENTS.

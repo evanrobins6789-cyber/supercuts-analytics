@@ -6858,7 +6858,7 @@ function ShearCheckTab({ stores, salonChecks, questions, managers, onSave, onEma
         </div>
       )}
       {view === 'new' && <ShearCheckForm startCode={startCode} stores={stores} visits={visits} sections={sections} managers={managers} onSave={onSave} onEmail={onEmail} onChangeQuestion={onChangeQuestion} canEditQuestions={canEditQuestions} canPhotos={canPhotos} token={token} notify={notify} userName={userName} onSaved={() => setView(embedded ? 'visits' : 'summary')} />}
-      {view === 'summary' && <ShearCheckSummaryView visits={visits} />}
+      {view === 'summary' && <ShearCheckSummaryView visits={visits} stores={stores} dlFor={scDlName} />}
       {view === 'scores' && <ShearCheckScores stores={stores} visits={visits} />}
       {view === 'visits' && <ShearCheckVisits stores={stores} visits={visits} onEmail={onEmail} onDelete={onDelete} isOwner={isOwner} canPhotos={canPhotos} token={token} />}
     </div>
@@ -7125,6 +7125,9 @@ function ShearCheckManagerView({ salonChecks }) {
   );
 }
 
+const scDlKicker = role => (role === 'Unassigned' ? 'No DL' : role === 'Area Supervisors' ? 'Area Supervisor' : 'DL');
+const scDlName = code => getLeaderForStoreCode(code)?.leaderName || 'Unassigned';
+
 function ShearCheckScores({ stores, visits }) {
   const [range, setRange] = useState('90');
   const start = scRangeStart(range);
@@ -7159,10 +7162,10 @@ function ShearCheckScores({ stores, visits }) {
               return (
                 <React.Fragment key={g.leaderName}>
                   <tr className="sc-dl-row">
-                    <td className="ledger-name-col">{g.leaderName}</td>
+                    <td className="ledger-name-col"><span className="scs-dl-kicker">{scDlKicker(g.role)}</span>{g.leaderName}</td>
                     <td>{gVisits.length}</td>
                     <td><span className={`sc-score-chip ${scClass(gAvg)}`}>{scPct(gAvg)}</span></td>
-                    <td colSpan={2}></td>
+                    <td colSpan={2} className="scs-dl-visited">{g.stores.filter(s => s.visits.length).length} of {g.stores.length} stores visited</td>
                   </tr>
                   {g.stores.map(s => (
                     <tr key={s.code}>
@@ -7198,7 +7201,7 @@ function ShearCheckVisits({ stores, visits, onEmail, onDelete, isOwner, canPhoto
   const [open, setOpen] = useState(null);
   const [sending, setSending] = useState(null);
   const groups = useMemo(() => groupStoresByLeader(stores), [stores]);
-  const list = visits.filter(v => !code || v.code === code);
+  const list = visits.filter(v => !code || (code.startsWith('dl:') ? scDlName(v.code) === code.slice(3) : v.code === code));
   const send = async (v, to) => { setSending(`${v.id}|${to}`); await onEmail(v.code, v.id, to); setSending(null); };
   const openVisit = visits.find(v => v.id === open);
   const openPhotos = useMemo(() => salonCheckPhotoPaths(openVisit), [openVisit]);
@@ -7206,7 +7209,8 @@ function ShearCheckVisits({ stores, visits, onEmail, onDelete, isOwner, canPhoto
   return (
     <div className="sc-visits">
       <select className="text-input sc-range" value={code} onChange={e => setCode(e.target.value)}>
-        <option value="">All stores</option>
+        <option value="">All DLs and stores</option>
+        {groups.length > 1 && <optgroup label="A DL's stores">{groups.map(g => <option key={g.leaderName} value={`dl:${g.leaderName}`}>{g.leaderName}: all stores</option>)}</optgroup>}
         {groups.map(g => <optgroup key={g.leaderName} label={g.leaderName}>{g.stores.map(s => <option key={s.code} value={s.code}>{s.name}</option>)}</optgroup>)}
       </select>
       {!list.length && <p className="empty-note">No salon checks saved yet.</p>}
@@ -7218,7 +7222,7 @@ function ShearCheckVisits({ stores, visits, onEmail, onDelete, isOwner, canPhoto
             <button type="button" className="sc-visit-head" onClick={() => setOpen(isOpen ? null : v.id)}>
               <span className={`sc-score-chip big ${scClass(v.score)}`}>{scPct(v.score)}</span>
               <span className="sc-visit-main">
-                <strong>{STORE_CODE_TO_NAME[v.code] || `Store ${v.code}`}</strong>
+                <span className="scs-store-line"><strong>{STORE_CODE_TO_NAME[v.code] || `Store ${v.code}`}</strong><span className="scs-dl-tag">{leader ? `DL ${leader.leaderName}` : 'No DL'}</span></span>
                 <span className="sc-visit-meta">{fmtDateLong(v.date)} · by {v.by || 'unknown'} · {v.no} No{scSentText(v)}</span>
               </span>
               <span className="sc-visit-caret">{isOpen ? '▾' : '▸'}</span>
@@ -14486,7 +14490,7 @@ export default function App() {
       </main>
       <AccountFooter token={currentUser.token} canDelete={currentUser.role !== 'owner' && !viewing && !presenting}
         onDeleted={() => { showToast('Your login was deleted.'); handleLogout(); }} />
-      {SHOW_TILLY &&<AIChatWidget key={`${presenting ? 'chat-presenting' : 'chat-live'}-${viewing ? viewAs.name : ''}`} report={d.report} fallbackEmployeesByStore={d.fallbackEmployeesByStore} history={d.history} weeklyHistory={d.weeklyHistory} goals={d.goals} reviews={d.reviews} employeeRoster={d.employeeRoster} reviewNotes={d.reviewNotes} goldCombs={d.goldCombs} managers={d.managers} milestoneGoals={d.milestoneGoals} news={d.news} events={events} points={d.pointsSummary} hsaSignups={d.hsaSignups} leases={u.role === 'owner' ? d.leases : null} newsReads={d.newsReads} giftCardHistory={u.role === 'owner' ? d.giftCardHistory : null} lpData={u.role === 'owner' ? (d.lpData || lpData) : null} focusStylists={d.focusStylists} salonChecks={d.salonChecks} salonQuestions={salonQuestions} worksheets={d.worksheets} payTracker={viewing ? viewTeamPayTracker : (payTracker || teamPayTracker)} myNumbersSummary={viewing ? null : myNumbersSummary} extraContext={u.role !== 'owner' ? () => [canSchedule ? schedTilly() : '', sixtyForTilly(), canSalonCheck ? combTilly() : '', canSalonCheck ? shearSummaryContext(salonCheckList(d.salonChecks)) : ''].filter(Boolean).join('\n\n') : () => [schedTilly(), sixtyForTilly(), combTilly(), shearSummaryContext(salonCheckList(d.salonChecks)), focusStoresContext(d.focusStores, d.goals, (code, mk) => focusMonthSales(mk)?.[code]?.sales || null, getCurrentMonthRange().end, code => STORE_CODE_TO_NAME[code] || `Store ${code}`), viewing ? '' : couponsContext(couponTilly), viewing ? '' : signageContext(screensTilly)].filter(Boolean).join('\n\n')} rankToken={!viewing && (u.role === 'manager' || u.role === 'district_leader') ? currentUser.token : null} />}
+      {SHOW_TILLY &&<AIChatWidget key={`${presenting ? 'chat-presenting' : 'chat-live'}-${viewing ? viewAs.name : ''}`} report={d.report} fallbackEmployeesByStore={d.fallbackEmployeesByStore} history={d.history} weeklyHistory={d.weeklyHistory} goals={d.goals} reviews={d.reviews} employeeRoster={d.employeeRoster} reviewNotes={d.reviewNotes} goldCombs={d.goldCombs} managers={d.managers} milestoneGoals={d.milestoneGoals} news={d.news} events={events} points={d.pointsSummary} hsaSignups={d.hsaSignups} leases={u.role === 'owner' ? d.leases : null} newsReads={d.newsReads} giftCardHistory={u.role === 'owner' ? d.giftCardHistory : null} lpData={u.role === 'owner' ? (d.lpData || lpData) : null} focusStylists={d.focusStylists} salonChecks={d.salonChecks} salonQuestions={salonQuestions} worksheets={d.worksheets} payTracker={viewing ? viewTeamPayTracker : (payTracker || teamPayTracker)} myNumbersSummary={viewing ? null : myNumbersSummary} extraContext={u.role !== 'owner' ? () => [canSchedule ? schedTilly() : '', sixtyForTilly(), canSalonCheck ? combTilly() : '', canSalonCheck ? shearSummaryContext(salonCheckList(d.salonChecks), scDlName) : ''].filter(Boolean).join('\n\n') : () => [schedTilly(), sixtyForTilly(), combTilly(), shearSummaryContext(salonCheckList(d.salonChecks), scDlName), focusStoresContext(d.focusStores, d.goals, (code, mk) => focusMonthSales(mk)?.[code]?.sales || null, getCurrentMonthRange().end, code => STORE_CODE_TO_NAME[code] || `Store ${code}`), viewing ? '' : couponsContext(couponTilly), viewing ? '' : signageContext(screensTilly)].filter(Boolean).join('\n\n')} rankToken={!viewing && (u.role === 'manager' || u.role === 'district_leader') ? currentUser.token : null} />}
     </div>
     </HundredDayContext.Provider>
     </FocusNamesContext.Provider>
