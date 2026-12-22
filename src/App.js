@@ -17,6 +17,8 @@ import {
 } from './auth';
 import { SALON_CHECK_MAX_PHOTOS, activeChecklist, checklistItems, visitChecklist, scoreSalonCheck, salonCheckList, salonCheckPhotoPaths } from './salonCheck';
 import { LP_RULES, parseLpSalesFile, parseLpAttendanceFile, parseLpRegisterFile, mergeLpDays, lpMonthPayload, analyzeLp, lpDefaultRange } from './lossPrevention';
+import UtilitiesTab from './UtilitiesTab';
+import { utilitiesContext, UTIL_SETTINGS_KEY } from './utilityBills';
 import { ORDER_RULES, analyzeOrders, classifyOrderItem, isToolItem, NOT_SOLD_DAYS, halfMonthsBack, storeSpendVsBudget, orderBudgetPeriod } from './productOrders';
 import { LEADER_ROSTER_SECTIONS as REAL_LEADER_ROSTER_SECTIONS, DIRECT_REPORTS, getLeaderForStoreCode as realGetLeaderForStoreCode } from './leaderRoster';
 import { isPresenting, initPresenterMode, setPresenterMode, presenterView, fakeLeaderSections, fakePersonName, initViewAsDl, setViewAsDl, isWriteBlocked, PRESENTER_BLOCKED_ERROR } from './presenter';
@@ -11228,22 +11230,24 @@ const REPORT_LABELS = [
   { label: 'SC-EmployeeStartDates', type: 'employee_start_dates' },
   // Read from the email body, not an attachment (vendor order confirmations).
   { label: 'SC-ProductOrders', type: 'product_order', body: true },
+  // Utility bills: the email plus any PDF attached to it.
+  { label: 'SC-Utilities', type: 'utility_bill', body: true, pdfs: true },
 ];
 
 function checkForReports() {
-  REPORT_LABELS.forEach(({ label, type, body }) => {
-    try { processLabel(label, type, body); } catch (err) { notifyFailure(label, '(whole label)', err.message); }
+  REPORT_LABELS.forEach(({ label, type, body, pdfs }) => {
+    try { processLabel(label, type, body, pdfs); } catch (err) { notifyFailure(label, '(whole label)', err.message); }
   });
   sendFailureSummary();
 }
 
-function processLabel(labelName, type, body) {
+function processLabel(labelName, type, body, pdfs) {
   const label = GmailApp.getUserLabelByName(labelName);
   if (!label) return; // label doesn't exist in this Gmail account — skip it
   label.getThreads().forEach(thread => {
     thread.getMessages().forEach(message => {
       if (!message.isUnread()) return;
-      if (body) { processBody(message, type, labelName); return; }
+      if (body) { processBody(message, type, labelName, pdfs); return; }
       const attachments = message.getAttachments();
       if (attachments.length > 0) {
         processAttachment(message, attachments, type, labelName);
@@ -11300,10 +11304,22 @@ function processLinkedFile(message, type, labelName) {
 
 // Order confirmations: the order is the email itself. Sends the text and
 // HTML plus who it was sent to (the store's own address names the store).
-function processBody(message, type, labelName) {
+// With pdfs on, attached PDFs go along too, up to about 2.8 MB (the site
+// refuses anything over 4.5 MB once encoded); bigger ones are only named.
+function processBody(message, type, labelName, pdfs) {
   const fileName = message.getSubject() || 'email';
   try {
+    const files = [];
+    const skippedFiles = [];
+    let bytes = 0;
+    (pdfs ? message.getAttachments() : []).forEach(a => {
+      if (!/\\.pdf$/i.test(a.getName()) && a.getContentType() !== 'application/pdf') return;
+      if (bytes + a.getSize() > 2800000) { skippedFiles.push(a.getName()); return; }
+      bytes += a.getSize();
+      files.push({ name: a.getName(), contentBase64: Utilities.base64Encode(a.getBytes()) });
+    });
     sendToWebhook(message, type, labelName, fileName, null, {
+      from: message.getFrom(), pdfs: files, skippedFiles: skippedFiles,
       text: message.getPlainBody(), html: message.getBody(),
       to: [message.getTo(), message.getCc()].join(', '), subject: message.getSubject(),
       receivedISO: message.getDate().toISOString(),
@@ -11359,7 +11375,7 @@ function sendFailureSummary() {
       </div>
       <div className="setup-step">
         <div className="step-num">1</div>
-        <div><p className="step-title">Create Gmail labels + filters</p><p className="step-body">In Gmail, open one of the automated report emails → the ⋮ menu → "Filter messages like these" → set the From (and/or Subject) → "Create filter" → check "Apply the label" and create a label. Do this once per report type you actually get by email: <code>SC-StylistReport</code>, <code>SC-Reviews</code>, <code>SC-EmployeeStartDates</code>, <code>SC-ProductOrders</code> (CosmoProf order confirmations: From <code>noreply@em.cosmoprofbeauty.com</code>, Subject <code>Confirmation of Your Order</code>; they feed Loss Prevention → Product Orders). Don't check "Mark as read" — the script uses "unread" to know what's new.</p></div>
+        <div><p className="step-title">Create Gmail labels + filters</p><p className="step-body">In Gmail, open one of the automated report emails → the ⋮ menu → "Filter messages like these" → set the From (and/or Subject) → "Create filter" → check "Apply the label" and create a label. Do this once per report type you actually get by email: <code>SC-StylistReport</code>, <code>SC-Reviews</code>, <code>SC-EmployeeStartDates</code>, <code>SC-ProductOrders</code> (CosmoProf order confirmations: From <code>noreply@em.cosmoprofbeauty.com</code>, Subject <code>Confirmation of Your Order</code>; they feed Loss Prevention → Product Orders), <code>SC-Utilities</code> (utility bills: To = the utility inbox's address; they feed the Utilities tab). Don't check "Mark as read" — the script uses "unread" to know what's new.</p></div>
       </div>
       <div className="setup-step">
         <div className="step-num">2</div>
@@ -12096,7 +12112,7 @@ function RewardsSetupTab({ token, showToast }) {
 }
 
 // ─── App ────────────────────────────────────────────────────────────────────
-const TABS = ['Homepage', 'My Numbers', 'News', 'HSA', 'Overview', 'Focus Stores', 'Focus Stylist', 'Shear Check', 'Worksheets', 'Comb Coaching', 'DL', 'Team TSTH', 'Scheduling', 'Retail', 'Color Sales', 'Signature Service', 'Gift Cards', 'Coupons', 'Budgets', 'Reviews', 'Employees', '60 Day Stylists', 'Weekly', "Tillie's Nest", 'Goals', 'Leases', 'Loss Prevention', 'Setup'];
+const TABS = ['Homepage', 'My Numbers', 'News', 'HSA', 'Overview', 'Focus Stores', 'Focus Stylist', 'Shear Check', 'Worksheets', 'Comb Coaching', 'DL', 'Team TSTH', 'Scheduling', 'Retail', 'Color Sales', 'Signature Service', 'Gift Cards', 'Coupons', 'Budgets', 'Reviews', 'Employees', '60 Day Stylists', 'Weekly', "Tillie's Nest", 'Goals', 'Leases', 'Utilities', 'Loss Prevention', 'Setup'];
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState(() => getSession());
@@ -12217,6 +12233,7 @@ export default function App() {
   const [couponTilly, setCouponTilly] = useState(null); // owner-only: last 30 days of ad coupon numbers for Tilly (src/coupons.js)
   const [screensTilly, setScreensTilly] = useState(null); // owner-only: TV screens config + check-ins for Tilly (src/signage.js)
   const [lpStatus, setLpStatus] = useState({ loaded: false, error: null });
+  const [utilData, setUtilData] = useState({ bills: {}, settings: {} }); // owner-only utility bills (src/utilityBills.js), same table as lpData
   const lpRef = useRef(lpData);
   useEffect(() => { lpRef.current = lpData; }, [lpData]);
   const lpTokenRef = useRef(null);
@@ -12446,12 +12463,15 @@ export default function App() {
 
   useEffect(() => {
     lpTokenRef.current = currentUser?.role === 'owner' ? currentUser.token : null;
-    if (!lpTokenRef.current) { setLpData({ sales: {}, att: {}, reg: {} }); setLpStatus({ loaded: false, error: null }); return; }
+    if (!lpTokenRef.current) { setLpData({ sales: {}, att: {}, reg: {} }); setUtilData({ bills: {}, settings: {} }); setLpStatus({ loaded: false, error: null }); return; }
     lpLoad(currentUser.token).then(res => {
       if (!res.ok) { setLpStatus({ loaded: true, error: res.error }); return; }
       const next = { sales: {}, att: {}, reg: {}, appt: {}, apptstaff: {}, orders: {} };
+      const util = { bills: {}, settings: {} };
       (res.rows || []).forEach(({ key, payload }) => {
         const kind = key.split('_')[1];
+        if (key === UTIL_SETTINGS_KEY) { util.settings = payload || {}; return; }
+        if (kind === 'util') { Object.assign(util.bills, payload?.bills || {}); return; }
         // lp_orders_ rows hold { orders: { [orderNo]: order } } (src/productOrders.js).
         // Lines are re-sorted with today's rules, so a classifier change also
         // applies to orders saved before it.
@@ -12462,6 +12482,7 @@ export default function App() {
       });
       lpRef.current = next;
       setLpData(next);
+      setUtilData(util);
       setLpStatus({ loaded: true, error: null });
     });
   }, [currentUser]);
@@ -14173,13 +14194,13 @@ export default function App() {
   const canSeeSalonScores = canSalonCheck || u.role === 'manager';
   // The DL tab (every DL group side by side) is owner-only (user, 2026-11-10).
   // Focus Stores is leadership-only (owner role), like Leases.
-  const visibleTabs = TABS.filter(t => (t !== 'Focus Stores' || u.role === 'owner') && (t !== 'DL' || u.role === 'owner') && (t !== 'Setup' || u.role === 'owner') && (t !== 'Goals' || u.role !== 'employee') && (t !== 'Budgets' || u.role !== 'employee') && (t !== 'Leases' || u.role === 'owner') && (t !== 'Gift Cards' || u.role === 'owner' || u.role === 'district_leader') && (t !== 'Loss Prevention' || u.role === 'owner') && (t !== 'Coupons' || u.role === 'owner') && (t !== 'Focus Stylist' || canSeeFocus) && (t !== 'Shear Check' || canSeeSalonScores) && (t !== 'Worksheets' || canSalonCheck) && (t !== 'Comb Coaching' || canSalonCheck) && (t !== 'Team TSTH' || u.role === 'owner' || u.role === 'district_leader' || u.role === 'manager') && (t !== 'Scheduling' || u.role === 'owner' || u.role === 'district_leader' || u.role === 'manager'));
+  const visibleTabs = TABS.filter(t => (t !== 'Focus Stores' || u.role === 'owner') && (t !== 'DL' || u.role === 'owner') && (t !== 'Setup' || u.role === 'owner') && (t !== 'Goals' || u.role !== 'employee') && (t !== 'Budgets' || u.role !== 'employee') && (t !== 'Leases' || u.role === 'owner') && (t !== 'Gift Cards' || u.role === 'owner' || u.role === 'district_leader') && (t !== 'Loss Prevention' || u.role === 'owner') && (t !== 'Utilities' || (u.role === 'owner' && !presenting)) && (t !== 'Coupons' || u.role === 'owner') && (t !== 'Focus Stylist' || canSeeFocus) && (t !== 'Shear Check' || canSeeSalonScores) && (t !== 'Worksheets' || canSalonCheck) && (t !== 'Comb Coaching' || canSalonCheck) && (t !== 'Team TSTH' || u.role === 'owner' || u.role === 'district_leader' || u.role === 'manager') && (t !== 'Scheduling' || u.role === 'owner' || u.role === 'district_leader' || u.role === 'manager'));
   // A live weekly Stylist Report upload is no longer the only way to power
   // these tabs — Sales-Accrual + Attendance historical imports feed the
   // exact same tables via each tab's own current-month fallback (see
   // getCurrentMonthRange). Only actually block on "nothing at all yet".
   const hasHistoricalData = Object.keys(history || {}).length > 0 || Object.keys(weeklyHistory || {}).length > 0;
-  const needsReport = !report && !hasHistoricalData && (historyStatus === 'done' || historyStatus === 'error') && tab !== 'Setup' && tab !== 'Reviews' && tab !== 'Weekly' && tab !== 'Homepage' && tab !== 'My Numbers' && tab !== 'News' && tab !== 'HSA' && tab !== 'Goals' && tab !== 'Leases' && tab !== 'Gift Cards' && tab !== 'Loss Prevention' && tab !== 'Coupons' && tab !== 'Focus Stylist' && tab !== 'Shear Check' && tab !== 'Worksheets' && tab !== 'Comb Coaching' && tab !== '60 Day Stylists' && tab !== 'Focus Stores' && tab !== 'Scheduling';
+  const needsReport = !report && !hasHistoricalData && (historyStatus === 'done' || historyStatus === 'error') && tab !== 'Setup' && tab !== 'Reviews' && tab !== 'Weekly' && tab !== 'Homepage' && tab !== 'My Numbers' && tab !== 'News' && tab !== 'HSA' && tab !== 'Goals' && tab !== 'Leases' && tab !== 'Gift Cards' && tab !== 'Loss Prevention' && tab !== 'Utilities' && tab !== 'Coupons' && tab !== 'Focus Stylist' && tab !== 'Shear Check' && tab !== 'Worksheets' && tab !== 'Comb Coaching' && tab !== '60 Day Stylists' && tab !== 'Focus Stores' && tab !== 'Scheduling';
 
   const d = viewing ? { ...viewScope, news: presenterData ? presenterData.news : news, employeeRoster: presenterData ? presenterData.employeeRoster : employeeRoster, reviewNotes: presenterData ? presenterData.reviewNotes : reviewNotes, goldCombs: presenterData ? presenterData.goldCombs : goldCombs, hsaSignups: presenterData ? presenterData.hsaSignups : hsaSignups, newsReads: presenterData ? presenterData.newsReads : newsReads, pointsSummary: presenterData ? presenterData.pointsSummary : pointsSummary }
     : presenterData
@@ -14408,6 +14429,17 @@ export default function App() {
           />
         )}
         {tab === 'Coupons' && u.role === 'owner' && <CouponsTab token={currentUser.token} />}
+        {tab === 'Utilities' && u.role === 'owner' && !presenting && (
+          <UtilitiesTab util={utilData} status={lpStatus} onSaveSettings={settings => {
+            const before = utilData.settings;
+            setUtilData(prev => ({ ...prev, settings }));
+            lpSave(currentUser.token, UTIL_SETTINGS_KEY, settings).then(r => {
+              if (r.ok) { showToast('Saved.'); return; }
+              setUtilData(prev => ({ ...prev, settings: before }));
+              showToast(`Couldn't save (${r.error}). Please try again.`, 'error');
+            });
+          }} />
+        )}
         {tab === 'Loss Prevention' && u.role === 'owner' && (
           <LossPreventionTab
             lpData={d.lpData || lpData} lpStatus={lpStatus} onImportRegister={handleImportLpRegister}
@@ -14490,7 +14522,7 @@ export default function App() {
       </main>
       <AccountFooter token={currentUser.token} canDelete={currentUser.role !== 'owner' && !viewing && !presenting}
         onDeleted={() => { showToast('Your login was deleted.'); handleLogout(); }} />
-      {SHOW_TILLY &&<AIChatWidget key={`${presenting ? 'chat-presenting' : 'chat-live'}-${viewing ? viewAs.name : ''}`} report={d.report} fallbackEmployeesByStore={d.fallbackEmployeesByStore} history={d.history} weeklyHistory={d.weeklyHistory} goals={d.goals} reviews={d.reviews} employeeRoster={d.employeeRoster} reviewNotes={d.reviewNotes} goldCombs={d.goldCombs} managers={d.managers} milestoneGoals={d.milestoneGoals} news={d.news} events={events} points={d.pointsSummary} hsaSignups={d.hsaSignups} leases={u.role === 'owner' ? d.leases : null} newsReads={d.newsReads} giftCardHistory={u.role === 'owner' ? d.giftCardHistory : null} lpData={u.role === 'owner' ? (d.lpData || lpData) : null} focusStylists={d.focusStylists} salonChecks={d.salonChecks} salonQuestions={salonQuestions} worksheets={d.worksheets} payTracker={viewing ? viewTeamPayTracker : (payTracker || teamPayTracker)} myNumbersSummary={viewing ? null : myNumbersSummary} extraContext={u.role !== 'owner' ? () => [canSchedule ? schedTilly() : '', sixtyForTilly(), canSalonCheck ? combTilly() : '', canSalonCheck ? shearSummaryContext(salonCheckList(d.salonChecks), scDlName) : ''].filter(Boolean).join('\n\n') : () => [schedTilly(), sixtyForTilly(), combTilly(), shearSummaryContext(salonCheckList(d.salonChecks), scDlName), focusStoresContext(d.focusStores, d.goals, (code, mk) => focusMonthSales(mk)?.[code]?.sales || null, getCurrentMonthRange().end, code => STORE_CODE_TO_NAME[code] || `Store ${code}`), viewing ? '' : couponsContext(couponTilly), viewing ? '' : signageContext(screensTilly)].filter(Boolean).join('\n\n')} rankToken={!viewing && (u.role === 'manager' || u.role === 'district_leader') ? currentUser.token : null} />}
+      {SHOW_TILLY &&<AIChatWidget key={`${presenting ? 'chat-presenting' : 'chat-live'}-${viewing ? viewAs.name : ''}`} report={d.report} fallbackEmployeesByStore={d.fallbackEmployeesByStore} history={d.history} weeklyHistory={d.weeklyHistory} goals={d.goals} reviews={d.reviews} employeeRoster={d.employeeRoster} reviewNotes={d.reviewNotes} goldCombs={d.goldCombs} managers={d.managers} milestoneGoals={d.milestoneGoals} news={d.news} events={events} points={d.pointsSummary} hsaSignups={d.hsaSignups} leases={u.role === 'owner' ? d.leases : null} newsReads={d.newsReads} giftCardHistory={u.role === 'owner' ? d.giftCardHistory : null} lpData={u.role === 'owner' ? (d.lpData || lpData) : null} focusStylists={d.focusStylists} salonChecks={d.salonChecks} salonQuestions={salonQuestions} worksheets={d.worksheets} payTracker={viewing ? viewTeamPayTracker : (payTracker || teamPayTracker)} myNumbersSummary={viewing ? null : myNumbersSummary} extraContext={u.role !== 'owner' ? () => [canSchedule ? schedTilly() : '', sixtyForTilly(), canSalonCheck ? combTilly() : '', canSalonCheck ? shearSummaryContext(salonCheckList(d.salonChecks), scDlName) : ''].filter(Boolean).join('\n\n') : () => [schedTilly(), sixtyForTilly(), combTilly(), shearSummaryContext(salonCheckList(d.salonChecks), scDlName), focusStoresContext(d.focusStores, d.goals, (code, mk) => focusMonthSales(mk)?.[code]?.sales || null, getCurrentMonthRange().end, code => STORE_CODE_TO_NAME[code] || `Store ${code}`), viewing ? '' : couponsContext(couponTilly), viewing ? '' : signageContext(screensTilly), viewing || presenting ? '' : utilitiesContext(utilData)].filter(Boolean).join('\n\n')} rankToken={!viewing && (u.role === 'manager' || u.role === 'district_leader') ? currentUser.token : null} />}
     </div>
     </HundredDayContext.Provider>
     </FocusNamesContext.Provider>

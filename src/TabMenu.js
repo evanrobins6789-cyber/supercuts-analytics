@@ -11,7 +11,7 @@ export const TAB_GROUPS = [
   { title: 'Performance', tabs: ['Overview', 'DL', 'Team TSTH', 'Scheduling', 'Employees', '60 Day Stylists', 'Weekly', 'Reviews'] },
   { title: 'Sales', tabs: ['Retail', 'Color Sales', 'Signature Service', 'Gift Cards', 'Coupons'] },
   { title: 'Coaching', tabs: ['Focus Stores', 'Focus Stylist', 'Shear Check', 'Worksheets', 'Comb Coaching', 'Goals', "Tillie's Nest"] },
-  { title: 'Admin', tabs: ['Budgets', 'Leases', 'Loss Prevention', 'Setup'] },
+  { title: 'Admin', tabs: ['Budgets', 'Leases', 'Utilities', 'Loss Prevention', 'Setup'] },
 ];
 
 export function groupTabs(tabs) {

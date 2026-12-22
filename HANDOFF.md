@@ -56,6 +56,7 @@
 **Next for the iPhone app**: wait for Apple's two emails (review takes up to ~48 h). If there's a rejection, the user pastes Apple's full Resolution Center message here; fix it first, then reply. When it shows *Pending Developer Release* and unlisted is approved: **Release This Version** → a few hours later check that `https://apps.apple.com/us/app/id6838362098` shows **Get** → before announcing, confirm the roster is active with correct cell numbers, run "Make managers from a list", and test push → send the link to staff (text/email, a News post, QR codes).
 
 ### Other things waiting on the user (rolled up 2026-12-03; details in the entries below)
+- (2026-12-22) Utility bills: set up forwarding (Downloads/"Utility email forwarding - Claude in Chrome.txt"), re-paste the Setup → Email Reports script (keep SHARED_SECRET; this also covers the product-orders re-paste below), set the alert limit on the Utilities tab, pick a store once per account.
 - (2026-12-17) Re-upload the last 60 days of Sales-Accrual so the 60 Day tab's Bottles fill in. Add Day 6 classes to the HSA calendar if they should count.
 - Re-paste `apps-script/leadership-emails.gs` into the leadership Apps Script project (keep RECIPIENTS) and remove Laura Kenney from RECIPIENTS.
 - Re-paste the product-orders Email Reports script (one summary email per run) into the Aug 3 "Untitled project" (keep SHARED_SECRET).
@@ -69,6 +70,15 @@
 - Christina Nole left (12-09): login turned off (user ran the SQL, reported success). Still: name a leader for 80185 / 82179; remove her from Apps Script RECIPIENTS if she's in the live list.
 
 ### Everything else, newest first
+
+**Utilities tab: bills read from email, alerts on increases (2026-12-22).** User: the utility-bill inbox should forward to supercutsdataai, have the invoices analyzed, and alert on increases. Owner only (Admin group; hidden in presenter mode).
+- **Flow**: Gmail label `SC-Utilities` → Email Reports script (new `pdfs: true` label; sends body + PDFs up to ~2.8 MB) → `api/email-report.js` type `utility_bill` → `api/_utility-bills.js` → `loss_prevention` table, `lp_util_YYYY-MM` (server writes only) and `lp_util_settings` (browser writes only: accounts → store, fixes, limits). No SQL, no new function (still 12).
+- **Free text matching, no AI** (`src/utilityBills.js`): the user moved lease scanning off Claude over cost, so I didn't use it here. Scanned PDFs and "log in to view" emails land in **Needs a look**, not guessed. Payment receipts are skipped; reminders for a bill on file are dropped.
+- **Comparing**: this period's charges (falls back to amount due), per day billed, vs the last bill and vs the same time last year, split into usage vs cost per unit. Either comparison over the limit alerts; if % and $ are both set, both must be passed. **No limit is set, so no alerts go out until the user sets one.** Bills older than 45 days never alert (safe backfill).
+- **Alert email** goes to `UTILITY_ALERT_EMAIL`, else `DATA_FEEDBACK_EMAIL` (already set), through the Apps Script `direct` list.
+- Stores: no addresses are on file, so an account is matched by hand once and remembered; a "Supercuts #80948" on the bill matches by itself.
+- PDFs are copied into their own buffer before pdf-parse: small pooled buffers gave "bad XRef entry" under jest.
+- Tilly: `utilitiesContext`. Verified: clean build; temp jest tests (deleted) on **made-up** bills, a generated PDF, the handler with a fake database, and the rendered tab. **Never run on a real utility bill**: expect to tune the labels in `parseUtilityBill` once real ones arrive. Not looked at in a browser; no real email sent.
 
 **Shear Check: DLs up front, detailed good and bad buckets (2026-12-22).** User: "need the DL more obvious" and "more detail on the negative and positive buckets".
 - **Summary**: the DL drop-down is now a card per DL at the top (average, stores visited, No's, worst and strongest bucket; DLs with no visits show too). Tap one to filter the page. The DL's name is beside every store. Phones hide the worst/strongest lines except on the selected card.

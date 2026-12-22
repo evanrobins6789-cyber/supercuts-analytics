@@ -19,6 +19,7 @@ import {
   mergeWeeklyIntoHistory,
 } from '../src/parser.js';
 import { parseCosmoProfOrder, ordersKeyFor, orderId, isIgnoredOrder } from '../src/productOrders.js';
+import { saveUtilityBill } from './_utility-bills.js';
 
 const SUPABASE_URL = process.env.REACT_APP_SUPABASE_URL || '';
 // Service role (2026-11-20): weekly_report is locked to the server, so the
@@ -91,6 +92,8 @@ const HANDLERS = {
 // Report types read from the email itself rather than an attached file. The
 // Apps Script sends { text, html, to, subject, receivedISO } for these.
 const BODY_HANDLERS = {
+  // Utility bill → lp_util_YYYY-MM, plus an alert email if it's up too much.
+  utility_bill: body => saveUtilityBill(supabase, body),
   // One CosmoProf order confirmation → lp_orders_YYYY-MM in the owner-only
   // loss_prevention table (never weekly_report). Keyed by order number, so a
   // re-sent email just replaces the same order.
