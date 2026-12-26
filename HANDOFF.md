@@ -60,16 +60,18 @@
 - (2026-12-17) Re-upload the last 60 days of Sales-Accrual so the 60 Day tab's Bottles fill in. Add Day 6 classes to the HSA calendar if they should count.
 - Re-paste `apps-script/leadership-emails.gs` into the leadership Apps Script project (keep RECIPIENTS) and remove Laura Kenney from RECIPIENTS.
 - Re-paste the product-orders Email Reports script (one summary email per run) into the Aug 3 "Untitled project" (keep SHARED_SECRET).
-- Add Jen Urieta to the Apps Script RECIPIENTS; say who "Christina" on the Dec org chart is (Malvern 82179 / Frazer 80185).
+- Add Jen Urieta to the Apps Script RECIPIENTS.
 - Re-upload Sales-Accrual months via Historical Import (incl. last year) so Avg Ticket switches to ÷ guests. Then re-upload Appointments for My Reputation counts.
 - Upload the manager list (Setup → Employee Access → Make managers from a list) on the live site.
 - Maintenance Request: make the Sheet, deploy the script, add the 2 env vars.
 - Older: Tips(1).xlsx, "Sammy Allen" alias and ~27 POS-name links, leadership roll-up "New version" deploy.
 - TV Screens: first Pi is set up and working (12-06). After the 12-07 rework, if that Pi is on the store's **ads** TV, re-run its setup command with `ads` (as the old "TV 1" it counts as the Menu TV). Click "Make state groups" and check the lists.
 - Not built, need answers first: DL-group rankings, inventory ordering, open shifts.
-- Christina Nole left (12-09): login turned off (user ran the SQL, reported success). Still: name a leader for 80185 / 82179; remove her from Apps Script RECIPIENTS if she's in the live list.
+- Christina Nole is back (12-26): needs to use Create a Login to set a new PIN. Make sure they have a line in the Apps Script RECIPIENTS (no email address was on file before).
 
 ### Everything else, newest first
+
+**Christina Nole restored to Malvern 82179 + Frazer 80185 (2026-12-26).** User asked to give the access back, reversing 12-09. Back in `src/leaderRoster.js` as Area Supervisor over both stores, and `employees` id 799 (`PENDING-christina-nole`, district_leader, `{80185,82179}`) is active again. The old PIN was wiped 12-09, so they set a new one with Create a Login. Left alone: the inactive employee row 623. Not in `DIRECT_REPORTS`: nobody has said who Christina reports to, so no DL gets these two stores through them. Verified: store lookup (other leaders unchanged) + clean build. Not checked signed in on the live site.
 
 **Utilities tab: bills read from email, alerts on increases (2026-12-22).** User: the utility-bill inbox should forward to supercutsdataai, have the invoices analyzed, and alert on increases. Owner only (Admin group; hidden in presenter mode).
 - **Flow**: Gmail label `SC-Utilities` → Email Reports script (new `pdfs: true` label; sends body + PDFs up to ~2.8 MB) → `api/email-report.js` type `utility_bill` → `api/_utility-bills.js` → `loss_prevention` table, `lp_util_YYYY-MM` (server writes only) and `lp_util_settings` (browser writes only: accounts → store, fixes, limits). No SQL, no new function (still 12).
@@ -93,7 +95,7 @@
 - **Bug fixed**: extras are matched by login name, and Katie Ingram's working login is `"Katie \r\nIngram"` (Nicole's 798 too), so the 12-04/12-10 extras and West Lawn never reached them. `personKey` is now letters only, and `LOGIN_NAMES` maps Evangelia = Lia, Alexandra Clifford-McGinnis = Allie, Julianne = Julie, Katelyn = Kate.
 - **Roster moves from the chart**: Ephrata 82183 → Lia; Sinking Spring 80014 and Shillington 80651 (was Lia's) → Jen Urieta, new Area Supervisor. DL emails for those two now go under her name, so she needs a line in the Apps Script RECIPIENTS.
 - "View as" now adds the same extra stores as a real login (it only used the raw row before). Tilly knows who oversees whom.
-- **Open**: Jen Urieta's login (786) was changed from `manager` to `district_leader` in the database on 12-22 at the user's request; she has no PIN yet (Create a Login with her cell). A Master Salon List upload could set her back to manager unless the file lists her as a DL. The chart has a "Christina" over Malvern/Frazer, but Christina Nole was removed 12-09, so 82179/80185 stay "Unassigned" until the user says who it is. Allie's row still has Wynnewood 8844, which the chart gives only to Katie; Brandy's row has unknown code 82252 (likely a typo of 82262).
+- **Open**: Jen Urieta's login (786) was changed from `manager` to `district_leader` in the database on 12-22 at the user's request; she has no PIN yet (Create a Login with her cell). A Master Salon List upload could set her back to manager unless the file lists her as a DL. The chart's "Christina" over Malvern/Frazer: Christina Nole's access to both was restored 12-26 (see that entry). Allie's row still has Wynnewood 8844, which the chart gives only to Katie; Brandy's row has unknown code 82252 (likely a typo of 82262).
 - Verified: lookup run against every active leader login (Lisa 13, Katie 20, Lia 12, LouAnne 5, Amber 6, Nicole 5, as on the chart) + clean build. Not checked signed in on the live site.
 
 **Tricia Hislop, Langhorne 81673 manager (2026-12-22).** User asked to add her. She already existed as `employees` id 789 (`PENDING-tricia-hilsop`, manager, `{81673}`, active, no PIN) but was misspelled "Hilsop" and the phone had two digits swapped, so Create a Login wouldn't have matched her. Fixed name + phone on 789 (phone stays out of this public repo), and the name in `store_managers` and `manager_emails` 81673 (email was already right). Left alone: an old inactive employee row id 638 "Tricia Hislop" (code 2978, different phone). A full roster upload will deactivate 789 unless she's in that file.
