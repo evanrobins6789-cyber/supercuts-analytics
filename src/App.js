@@ -7313,17 +7313,17 @@ function ManagerEmailsCard({ stores }) {
   );
 }
 
-function ManagersTab({ report, managers, onSaveManager, onImportManagers }) {
+function ManagersTab({ report, employeesByStore, managers, onSaveManager, onImportManagers }) {
   const [query, setQuery] = useState('');
   const [drafts, setDrafts] = useState({}); // { code: name } — in-progress edits
   const [importing, setImporting] = useState(false);
 
-  if (!report) {
-    return <div className="empty-state"><p className="empty-title">No report yet</p><p>Upload a stylist report first, so there's a store list to assign managers to.</p></div>;
+  const allStores = pickerStores(report, employeesByStore);
+  if (!allStores.length) {
+    return <div className="empty-state"><p className="empty-title">No stores yet</p><p>Upload a stylist report or run a Sales-Accrual import first, so there's a store list to assign managers to.</p></div>;
   }
 
-  const stores = report.stores
-    .map(s => ({ name: s.name, code: s.code }))
+  const stores = allStores
     .filter(s => !query.trim() || s.name.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => a.name.localeCompare(b.name));
 
@@ -7342,7 +7342,7 @@ function ManagersTab({ report, managers, onSaveManager, onImportManagers }) {
 
   return (
     <div className="tab-content">
-      <ManagerEmailsCard stores={report.stores.map(s => ({ name: s.name, code: s.code }))} />
+      <ManagerEmailsCard stores={allStores} />
       <SearchBox value={query} onChange={setQuery} placeholder="Search stores…" />
       <p className="section-hint">Assign who manages each store — type their name exactly as it appears in the stylist report so it gets a MANAGER tag wherever employees are listed (Overview, Employees, DL, Retail, Color Sales). The DL tab's "Managers" view rolls this up by DL, and this always saves even if the name doesn't match yet. Usually you won't need this tab at all — setting someone's Role to Manager with a Store Code in Setup &gt; Employee Access does this automatically. Use this tab directly only for a manager who isn't a login-roster row (or to override the auto-assigned name).</p>
 
@@ -7563,17 +7563,17 @@ function NewsSignoffTracker({ news, newsReads }) {
 }
 
 // ─── Milestone Goals tab (Goal | Milestone per store, powers the DL tab thermometer) ─
-function MilestoneGoalsTab({ report, milestoneGoals, onSaveMilestoneGoal, onImportMilestoneGoals }) {
+function MilestoneGoalsTab({ report, employeesByStore, milestoneGoals, onSaveMilestoneGoal, onImportMilestoneGoals }) {
   const [query, setQuery] = useState('');
   const [drafts, setDrafts] = useState({}); // { code: { goal, milestone } } — in-progress edits
   const [importing, setImporting] = useState(false);
 
-  if (!report) {
-    return <div className="empty-state"><p className="empty-title">No report yet</p><p>Upload a stylist report first, so there's a store list to set milestone goals for.</p></div>;
+  const allStores = pickerStores(report, employeesByStore);
+  if (!allStores.length) {
+    return <div className="empty-state"><p className="empty-title">No stores yet</p><p>Upload a stylist report or run a Sales-Accrual import first, so there's a store list to set milestone goals for.</p></div>;
   }
 
-  const stores = report.stores
-    .map(s => ({ name: s.name, code: s.code }))
+  const stores = allStores
     .filter(s => !query.trim() || s.name.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => a.name.localeCompare(b.name));
 
@@ -14491,8 +14491,8 @@ export default function App() {
           <SetupTab
             pushToken={currentUser.token}
             configured={isConfigured()} section={setupSection} onSection={setSetupSection}
-            managersProps={{ report: d.report, managers: d.managers, onSaveManager: handleSaveManager, onImportManagers: handleImportManagers }}
-            milestoneGoalsProps={{ report: d.report, milestoneGoals: d.milestoneGoals, onSaveMilestoneGoal: handleSaveMilestoneGoal, onImportMilestoneGoals: handleImportMilestoneGoals }}
+            managersProps={{ report: d.report, employeesByStore: d.fallbackEmployeesByStore, managers: d.managers, onSaveManager: handleSaveManager, onImportManagers: handleImportManagers }}
+            milestoneGoalsProps={{ report: d.report, employeesByStore: d.fallbackEmployeesByStore, milestoneGoals: d.milestoneGoals, onSaveMilestoneGoal: handleSaveMilestoneGoal, onImportMilestoneGoals: handleImportMilestoneGoals }}
             homepageAdminProps={{
               news: d.news, events, newsGroups, newsReads: d.newsReads,
               onAddNews: handleAddNews, onUpdateNews: handleUpdateNews, onDeleteNews: handleDeleteNews,
