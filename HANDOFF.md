@@ -71,6 +71,12 @@
 
 ### Everything else, newest first
 
+**West Chester in the store pickers + mirrors question is Cleanliness (2026-12-28).** User: Brandy D should see West Chester (81696). Her access was already right (roster, server); the store was missing from drop-downs because they used only the Stylist Report on file (59 stores, uploaded before West Chester opened).
+- New `pickerStores(report, employeesByStore)` in `src/storeDirectory.js`: report stores plus any store with recent sales history. Used by Shear Check (both places), Worksheets, Comb Coaching and Goals, for every login. Scope unchanged: both inputs are already filtered per login.
+- **Not changed**: Setup → Managers, Manager Emails and Milestone Goals still list only the Stylist Report's stores, so West Chester can't be given a manager there until a newer Stylist Report is uploaded (or those lists use `pickerStores` too).
+- Shear Check question `q-mw9hmztubcqb16` ("Mirrors, stylist station and chairs are clean…") now counts as Cleanliness (`ITEM_BUCKET`), saved visits included. If it's deleted and re-added it gets a new id and needs a new line.
+- Verified: temp jest test (deleted) on the live report, history list and 27 saved visits (Brandy's list goes from 3 stores to 4; owner 59 to 60) + clean build. Not checked signed in as Brandy on the live site.
+
 **Christina Nole restored to Malvern 82179 + Frazer 80185 (2026-12-26).** User asked to give the access back, reversing 12-09. Back in `src/leaderRoster.js` as Area Supervisor over both stores, and `employees` id 799 (`PENDING-christina-nole`, district_leader, `{80185,82179}`) is active again. The old PIN was wiped 12-09, so they set a new one with Create a Login. Left alone: the inactive employee row 623. Not in `DIRECT_REPORTS`: nobody has said who Christina reports to, so no DL gets these two stores through them. Verified: store lookup (other leaders unchanged) + clean build. Not checked signed in on the live site.
 
 **Utilities tab: bills read from email, alerts on increases (2026-12-22).** User: the utility-bill inbox should forward to supercutsdataai, have the invoices analyzed, and alert on increases. Owner only (Admin group; hidden in presenter mode).
@@ -89,7 +95,7 @@
 - **Notes on a Yes are sorted by wording** (`yesNoteKind`, `FIX_RE` / `PRAISE_RE` in src/shearCheckSummary.js): fixes like "Remove Halloween graphics" were listed as praise; they now show in the bad bucket under "Marked Yes, but the note asks for something". It's a keyword guess, so add words there if one lands wrong.
 - Same question in two areas ("Trash emptied") is no longer merged. Scoreboard DL rows are bolder with stores visited; Past Visits has a DL tag and a filter by DL. Presenter mode now fakes the Shout-outs box (it showed real text). Tilly gets the by-DL and Yes-rate lines.
 - Verified: totals match the 26 saved visits (172 No, 636 Yes), the Summary rendered with real data at desktop and phone widths, clean build. Not checked signed in on the live site; Scoreboard and Past Visits only built, not viewed.
-- **Open**: the added question "Mirrors, stylist station and chairs are clean…" counts under Organization (15 of its 32 No's), from the word "station". Ask the user if it should be Cleanliness.
+- Settled 12-28: the added question "Mirrors, stylist station and chairs are clean…" counts as Cleanliness.
 
 **DL access follows the org chart (2026-12-22).** User gave the December 2026 org chart: each DL sees their own stores plus all stores of everyone below them (Patti Smith uses the Leadership login, ignored). `EXTRA_STORE_ACCESS` is replaced by `DIRECT_REPORTS` in `src/leaderRoster.js` (recursive): Lisa → Jennifer Sutton, Erik; Katie Ingram → Allie, Brandy, LouAnne (→ Kate); Lia → Julie, Katie Stout, Jen Urieta. **To change access, edit the roster or DIRECT_REPORTS there.** Only adds stores, never removes.
 - **Bug fixed**: extras are matched by login name, and Katie Ingram's working login is `"Katie \r\nIngram"` (Nicole's 798 too), so the 12-04/12-10 extras and West Lawn never reached them. `personKey` is now letters only, and `LOGIN_NAMES` maps Evangelia = Lia, Alexandra Clifford-McGinnis = Allie, Julianne = Julie, Katelyn = Kate.

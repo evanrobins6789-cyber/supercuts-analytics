@@ -23,7 +23,7 @@ import { ORDER_RULES, analyzeOrders, classifyOrderItem, isToolItem, NOT_SOLD_DAY
 import { LEADER_ROSTER_SECTIONS as REAL_LEADER_ROSTER_SECTIONS, DIRECT_REPORTS, getLeaderForStoreCode as realGetLeaderForStoreCode } from './leaderRoster';
 import { isPresenting, initPresenterMode, setPresenterMode, presenterView, fakeLeaderSections, fakePersonName, initViewAsDl, setViewAsDl, isWriteBlocked, PRESENTER_BLOCKED_ERROR } from './presenter';
 import { filterPayload, filterDailyHistory } from './scopeFilter';
-import { getCodeForStoreName, STORE_CODE_TO_NAME } from './storeDirectory';
+import { getCodeForStoreName, STORE_CODE_TO_NAME, pickerStores } from './storeDirectory';
 import { LEASE_STORE_CODE_TO_NAME, LEASE_INACTIVE_CODES, leaseStoreName, matchStoreCodeFromPath, extractTermDatesFromFilename } from './leaseStoreDirectory';
 import { exportReviewsToPDF, exportPinListToPDF } from './reviewExport';
 import { REVIEW_GROUPS, UNSORTED_KEY, NO_TEXT_KEY, reviewBucketKeys, reviewMatchesBucket, bucketLabel, bucketShortLabel, bucketColor, countBuckets, topBuckets, bucketLegendLines } from './reviewBuckets';
@@ -6682,9 +6682,7 @@ function GoalsTab({ report, goals, onSaveGoal, onApplySalesGoals, milestoneGoals
   // app's month-to-date fallback) — goals are forward-looking and shouldn't
   // be blocked just because there's no live upload right now, so fall back
   // to whatever stores show up in the Sales-Accrual/Attendance history.
-  const allStores = report
-    ? report.stores.map(s => ({ name: s.name, code: s.code }))
-    : Object.keys(fallbackEmployeesByStore || {}).map(code => ({ code, name: STORE_CODE_TO_NAME[code] || `Store ${code}` }));
+  const allStores = pickerStores(report, fallbackEmployeesByStore);
 
   if (!allStores.length) {
     return <div className="empty-state"><p className="empty-title">No stores yet</p><p>Upload a stylist report or run a Sales-Accrual historical import first, so there's a store list to set goals for.</p></div>;
@@ -14343,7 +14341,7 @@ export default function App() {
         )}
         {tab === 'Shear Check' && canSalonCheck && (
           <ShearCheckTab startCode={visitStart?.tab === 'Shear Check' ? visitStart.code : null}
-            stores={(d.report ? d.report.stores.map(s => ({ name: s.name, code: s.code })) : Object.keys(d.fallbackEmployeesByStore || {}).map(code => ({ code, name: STORE_CODE_TO_NAME[code] || `Store ${code}` }))).sort((a, b) => a.name.localeCompare(b.name))}
+            stores={pickerStores(d.report, d.fallbackEmployeesByStore).sort((a, b) => a.name.localeCompare(b.name))}
             salonChecks={d.salonChecks} questions={salonQuestions} managers={d.managers}
             onSave={handleSaveSalonCheck} onEmail={handleEmailSalonCheck} onDelete={handleDeleteSalonCheck}
             onChangeQuestion={handleChangeSalonQuestion} canEditQuestions={u.role === 'owner' && !presenting}
@@ -14352,7 +14350,7 @@ export default function App() {
         )}
         {tab === 'Worksheets' && canSalonCheck && (
           <WorksheetsTab
-            groups={groupStoresByLeader((d.report ? d.report.stores.map(s => ({ name: s.name, code: s.code })) : Object.keys(d.fallbackEmployeesByStore || {}).map(code => ({ code, name: STORE_CODE_TO_NAME[code] || `Store ${code}` }))).sort((a, b) => a.name.localeCompare(b.name)))}
+            groups={groupStoresByLeader(pickerStores(d.report, d.fallbackEmployeesByStore).sort((a, b) => a.name.localeCompare(b.name)))}
             worksheets={d.worksheets || {}} history={d.history} weeklyHistory={d.weeklyHistory} goals={d.goals} managers={d.managers}
             reviews={d.reviews?.reviews || null} goalForRange={goalForRange}
             onSave={handleSaveWorksheet} onEmail={handleEmailWorksheet} onDelete={handleDeleteWorksheet}
@@ -14360,7 +14358,7 @@ export default function App() {
             start={visitStart?.tab === 'Worksheets' ? visitStart : null}
             renderShearCheck={() => (
               <ShearCheckTab embedded
-                stores={(d.report ? d.report.stores.map(s => ({ name: s.name, code: s.code })) : Object.keys(d.fallbackEmployeesByStore || {}).map(code => ({ code, name: STORE_CODE_TO_NAME[code] || `Store ${code}` }))).sort((a, b) => a.name.localeCompare(b.name))}
+                stores={pickerStores(d.report, d.fallbackEmployeesByStore).sort((a, b) => a.name.localeCompare(b.name))}
                 salonChecks={d.salonChecks} questions={salonQuestions} managers={d.managers}
                 onSave={handleSaveSalonCheck} onEmail={handleEmailSalonCheck} onDelete={handleDeleteSalonCheck}
                 onChangeQuestion={handleChangeSalonQuestion} canEditQuestions={u.role === 'owner' && !presenting}
@@ -14370,7 +14368,7 @@ export default function App() {
         )}
         {tab === 'Comb Coaching' && canSalonCheck && (
           <CombTab
-            groups={groupStoresByLeader((d.report ? d.report.stores.map(s => ({ name: s.name, code: s.code })) : Object.keys(d.fallbackEmployeesByStore || {}).map(code => ({ code, name: STORE_CODE_TO_NAME[code] || `Store ${code}` }))).sort((a, b) => a.name.localeCompare(b.name)))}
+            groups={groupStoresByLeader(pickerStores(d.report, d.fallbackEmployeesByStore).sort((a, b) => a.name.localeCompare(b.name)))}
             worksheets={d.worksheets || {}} history={d.history} weeklyHistory={d.weeklyHistory} goals={d.goals} managers={d.managers}
             reviews={d.reviews?.reviews || null} goalForRange={goalForRange}
             onSave={handleSaveWorksheet} onEmail={handleEmailWorksheet} onDelete={handleDeleteWorksheet}

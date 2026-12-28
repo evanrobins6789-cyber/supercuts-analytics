@@ -32,6 +32,7 @@ const ITEM_BUCKET = {
   'back-laundry': 'organized', 'back-supplies': 'stock', 'back-break': 'clean', 'back-goalboard': 'admin', 'back-trash': 'clean',
   'rest-clean': 'clean', 'rest-stocked': 'stock', 'rest-trash': 'clean', 'rest-floor': 'clean',
   'ops-schedules': 'admin', 'ops-licenses': 'admin', 'ops-sanitation': 'sanitation', 'ops-goals': 'admin', 'ops-coaching': 'team',
+  'q-mw9hmztubcqb16': 'clean', // added question "Mirrors, stylist station and chairs are clean..." (user, 2026-12-28)
 };
 const KEYWORD_BUCKETS = [
   ['sanitation', /sanit|disinfect|barbicide|safety|hazard|leak|hair trap|first aid/i],

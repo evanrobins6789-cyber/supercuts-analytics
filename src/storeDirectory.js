@@ -112,3 +112,16 @@ const CODE_ALIASES = {
 export function canonicalizeStoreCode(code) {
   return CODE_ALIASES[code] || code;
 }
+
+// Stores for a drop-down (Shear Check, Worksheets, Comb Coaching, Goals): the
+// Stylist Report's stores plus any store with recent sales. The report on file
+// can be older than a new store (West Chester opened Dec 2026 and was missing).
+// Both inputs are already limited to the stores this login may see.
+export function pickerStores(report, employeesByStore) {
+  const stores = (report?.stores || []).map(s => ({ name: s.name, code: String(s.code) }));
+  const have = new Set(stores.map(s => s.code));
+  Object.keys(employeesByStore || {}).forEach(code => {
+    if (!have.has(code)) stores.push({ code, name: STORE_CODE_TO_NAME[code] || `Store ${code}` });
+  });
+  return stores;
+}
