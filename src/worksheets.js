@@ -39,6 +39,7 @@ export const WS_METRICS = {
   tsth: { label: 'TSTH', key: 'tsth', fmt: 'rate' },
   rpc: { label: 'RPC', key: 'rpc', fmt: 'rate' },
   cpc: { label: 'CPC', key: 'cpc', fmt: 'rate' },
+  retail: { label: 'Retail $', key: 'retail', fmt: 'money' },
   bottles: { label: 'Retail Bottles', key: 'bottles', fmt: 'int' },
   ss: { label: 'Signature Services', key: 'signatureSCount', fmt: 'int' },
   plusOnes: { label: '+ Ones', key: null, fmt: 'int' }, // not in the dashboard data: typed by hand
@@ -53,7 +54,9 @@ export function fmtWsMetric(m, v) {
   return Math.round(n).toLocaleString('en-US');
 }
 
-const STYLIST_METRICS = ['cuts', 'cph', 'tsth', 'rpc', 'cpc', 'ss'];
+// Saved grids are read by row position, so new metrics go at the END: adding one
+// in the middle would move the comments on sheets already saved.
+const VISIT_METRICS = ['cuts', 'cph', 'tsth', 'rpc', 'cpc', 'ss', 'retail', 'bottles'];
 const ta = (id, label, hint, extra = {}) => ({ id, type: 'textarea', label, hint, ...extra });
 
 // ─── Comb Coaching forms (2026-12-17) ────────────────────────────────────
@@ -193,10 +196,10 @@ export const WORKSHEETS = [
           { id: 'perfRange', type: 'daterange', label: 'Date Range (from / to)', auto: 'range' },
           // "Goal" columns became open "Comments" (user, 2026-12-17). The column
           // id stays 'goal' so sheets saved before then keep what was typed.
-          { id: 'salonMetrics', type: 'grid', label: 'Salon Performance & Comments', auto: 'salonMetrics', rowLabels: ['cuts', 'cph', 'tsth', 'rpc', 'cpc', 'ss'], columns: [{ id: 'actual', label: 'Current' }, { id: 'goal', label: 'Comments', wide: true }] },
+          { id: 'salonMetrics', type: 'grid', label: 'Salon Performance & Comments', auto: 'salonMetrics', rowLabels: VISIT_METRICS, columns: [{ id: 'actual', label: 'Current' }, { id: 'goal', label: 'Comments', wide: true }] },
           { id: 'managerName', type: 'text', label: 'Salon Manager Performance & Comments: Manager Name', auto: 'manager' },
-          { id: 'managerMetrics', type: 'grid', label: 'Manager metrics', auto: 'managerMetrics', rowLabels: ['cuts', 'cph', 'tsth', 'rpc', 'cpc', 'ss'], columns: [{ id: 'actual', label: 'Current' }, { id: 'goal', label: 'Comments', wide: true }] },
-          { id: 'stylists', type: 'stylists', label: 'Individual Stylist Performance & Comments', hint: 'Current numbers are filled in from the dashboard. Type comments for each stylist.', metrics: STYLIST_METRICS, rows: 5, maxRows: 25, auto: 'stylists' },
+          { id: 'managerMetrics', type: 'grid', label: 'Manager metrics', auto: 'managerMetrics', rowLabels: VISIT_METRICS, columns: [{ id: 'actual', label: 'Current' }, { id: 'goal', label: 'Comments', wide: true }] },
+          { id: 'stylists', type: 'stylists', label: 'Individual Stylist Performance & Comments', hint: 'Current numbers are filled in from the dashboard. Type comments for each stylist.', metrics: VISIT_METRICS, rows: 5, maxRows: 25, auto: 'stylists' },
           { id: 'targetDate', type: 'date', label: 'Target date for achieving goals' },
           ta('growthSteps', 'Business Growth & Action Steps', 'Identify the salon’s greatest business opportunity. Establish specific behaviors, coaching opportunities and action steps necessary to achieve the established goals.', { rows: 5 }),
         ],

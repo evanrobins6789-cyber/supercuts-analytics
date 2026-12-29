@@ -10,7 +10,7 @@
 
 import crypto from 'crypto';
 import { createServiceClient, requireSession } from '../src/serverAuth.js';
-import { filterPayload, isOwnerOnlyGoalField, FOCUS_ROLES, SALON_CHECK_ROLES } from '../src/scopeFilter.js';
+import { filterPayload, isOwnerOnlyGoalField, FOCUS_ROLES, SALON_CHECK_ROLES, WORKSHEET_ROLES } from '../src/scopeFilter.js';
 import { handleFinalizeGoals } from './_finalize-goals.js';
 import { handleSalonCheckEmail, handleSalonCheckPhoto, handleSalonCheckQuestion, cleanSalonCheckPatch, removeDeletedVisitPhotos } from './_salon-check.js';
 import { handleWorksheetEmail, cleanWorksheetPatch } from './_worksheets.js';
@@ -187,13 +187,14 @@ export default async function handler(req, res) {
         }
         Object.keys(patch).forEach(code => { patch[code] = checked.patch[code]; });
       }
-      // Worksheets tab (api/_worksheets.js): same roles as Shear Check.
+      // Worksheets tab (api/_worksheets.js): owner, DLs, and managers for
+      // their own store. A manager can't change a sheet someone else filled out.
       if (key === 'worksheets') {
-        if (!SALON_CHECK_ROLES.has(employee.role)) {
-          res.status(403).json({ error: 'Only District Leaders and leadership can save worksheets.' });
+        if (!WORKSHEET_ROLES.has(employee.role)) {
+          res.status(403).json({ error: 'Only managers, District Leaders and leadership can save worksheets.' });
           return;
         }
-        const checked = cleanWorksheetPatch(patch, employee);
+        const checked = cleanWorksheetPatch(patch, employee, employee.role === 'manager' ? await loadRow(supabase, 'worksheets') : null);
         if (checked.error) {
           res.status(checked.status || 400).json({ error: checked.error });
           return;

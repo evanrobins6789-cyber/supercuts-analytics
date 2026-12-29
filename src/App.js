@@ -1650,6 +1650,7 @@ const SITE_TIPS = [
   { icon: '✂️', title: 'Shear Check', body: 'Use Shear Check during a salon visit: pick the store, answer each item Yes / No / N/A, add notes, and email it to that store’s DL. Scores are tracked over time.', roles: ['owner', 'district_leader'] },
   { icon: '📷', title: 'Shear Check photos', body: 'Tap Add photos on any Shear Check section to attach pictures from your phone or computer. They go out with the email to the DL and stay with the visit in Past Visits.', roles: ['owner', 'district_leader'] },
   { icon: '📝', title: 'Worksheets', body: 'The Worksheets tab has the Shear Check, the Salon Visit Report and Manager Follow Up to fill out on the site. You can also start any of them from a store’s snapshot on the Overview tab. Pick the store and it fills in the DL, salon leader, numbers and goals; then email it to Leadership, the DL or the manager.', roles: ['owner', 'district_leader'] },
+  { icon: '📝', title: 'Worksheets', body: 'The Worksheets tab has the Salon Visit Report, Manager Follow Up and Comb Forms to fill out on the site. Pick your store and it fills in the numbers; Submit emails it to Leadership and your DL. Reports your DL filled out for your store are under Saved.', roles: ['manager'] },
   { icon: '✂️', title: 'Change the Shear Check', body: 'Use Add question or Delete question in any Shear Check section to change the checklist for every future visit. Saved reports keep the questions and score they were filled out with.', roles: ['owner'] },
   { icon: '⭐', title: 'Focus Stylist', body: 'Tap FOCUS next to a stylist on the Overview tab to pick them for the month, then track their TSTH and cuts-per-hour goals on the Focus Stylist tab. They get a FOCUS STYLIST tag next to their name.', roles: ['owner', 'district_leader'] },
   { icon: '🎁', title: 'Gift Cards', body: 'The Gift Cards tab shows gift card sales and progress toward the gift card goal for your stores. Tap a store to see who sold them.', roles: ['owner', 'district_leader'] },
@@ -14190,9 +14191,12 @@ export default function App() {
   // scores only, already stripped by scopeFilter). User, 2026-11-16.
   const canSeeFocus = canFocus || u.role === 'manager';
   const canSeeSalonScores = canSalonCheck || u.role === 'manager';
+  // Worksheets: managers fill out and read their own store's (user, 2026-12-28).
+  // Not the Shear Check sheet, which stays scores-only for them.
+  const canWorksheets = canSalonCheck || u.role === 'manager';
   // The DL tab (every DL group side by side) is owner-only (user, 2026-11-10).
   // Focus Stores is leadership-only (owner role), like Leases.
-  const visibleTabs = TABS.filter(t => (t !== 'Focus Stores' || u.role === 'owner') && (t !== 'DL' || u.role === 'owner') && (t !== 'Setup' || u.role === 'owner') && (t !== 'Goals' || u.role !== 'employee') && (t !== 'Budgets' || u.role !== 'employee') && (t !== 'Leases' || u.role === 'owner') && (t !== 'Gift Cards' || u.role === 'owner' || u.role === 'district_leader') && (t !== 'Loss Prevention' || u.role === 'owner') && (t !== 'Utilities' || (u.role === 'owner' && !presenting)) && (t !== 'Coupons' || u.role === 'owner') && (t !== 'Focus Stylist' || canSeeFocus) && (t !== 'Shear Check' || canSeeSalonScores) && (t !== 'Worksheets' || canSalonCheck) && (t !== 'Comb Coaching' || canSalonCheck) && (t !== 'Team TSTH' || u.role === 'owner' || u.role === 'district_leader' || u.role === 'manager') && (t !== 'Scheduling' || u.role === 'owner' || u.role === 'district_leader' || u.role === 'manager'));
+  const visibleTabs = TABS.filter(t => (t !== 'Focus Stores' || u.role === 'owner') && (t !== 'DL' || u.role === 'owner') && (t !== 'Setup' || u.role === 'owner') && (t !== 'Goals' || u.role !== 'employee') && (t !== 'Budgets' || u.role !== 'employee') && (t !== 'Leases' || u.role === 'owner') && (t !== 'Gift Cards' || u.role === 'owner' || u.role === 'district_leader') && (t !== 'Loss Prevention' || u.role === 'owner') && (t !== 'Utilities' || (u.role === 'owner' && !presenting)) && (t !== 'Coupons' || u.role === 'owner') && (t !== 'Focus Stylist' || canSeeFocus) && (t !== 'Shear Check' || canSeeSalonScores) && (t !== 'Worksheets' || canWorksheets) && (t !== 'Comb Coaching' || canSalonCheck) && (t !== 'Team TSTH' || u.role === 'owner' || u.role === 'district_leader' || u.role === 'manager') && (t !== 'Scheduling' || u.role === 'owner' || u.role === 'district_leader' || u.role === 'manager'));
   // A live weekly Stylist Report upload is no longer the only way to power
   // these tabs — Sales-Accrual + Attendance historical imports feed the
   // exact same tables via each tab's own current-month fallback (see
@@ -14348,15 +14352,15 @@ export default function App() {
             canPhotos={!presenting} token={currentUser.token} notify={showToast}
             isOwner={u.role === 'owner'} userName={u.name} />
         )}
-        {tab === 'Worksheets' && canSalonCheck && (
-          <WorksheetsTab
+        {tab === 'Worksheets' && canWorksheets && (
+          <WorksheetsTab ownOnly={u.role === 'manager'}
             groups={groupStoresByLeader(pickerStores(d.report, d.fallbackEmployeesByStore).sort((a, b) => a.name.localeCompare(b.name)))}
             worksheets={d.worksheets || {}} history={d.history} weeklyHistory={d.weeklyHistory} goals={d.goals} managers={d.managers}
             reviews={d.reviews?.reviews || null} goalForRange={goalForRange}
             onSave={handleSaveWorksheet} onEmail={handleEmailWorksheet} onDelete={handleDeleteWorksheet}
             notify={showToast} isOwner={u.role === 'owner'} userName={u.name}
             start={visitStart?.tab === 'Worksheets' ? visitStart : null}
-            renderShearCheck={() => (
+            renderShearCheck={!canSalonCheck ? null : () => (
               <ShearCheckTab embedded
                 stores={pickerStores(d.report, d.fallbackEmployeesByStore).sort((a, b) => a.name.localeCompare(b.name))}
                 salonChecks={d.salonChecks} questions={salonQuestions} managers={d.managers}

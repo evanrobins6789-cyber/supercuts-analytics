@@ -2476,6 +2476,7 @@ body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 
   .ws-checks { grid-template-columns: 1fr; }
 }
 /* Wide tables scroll inside their box instead of widening the page on phones. */
+.ws-fieldset { display: contents; border: 0; margin: 0; padding: 0; min-width: 0; }
 .ws-form, .ws-section, .ws-field, .ws-table-wrap { min-width: 0; max-width: 100%; }
 
 /* Overview store snapshot: start a Shear Check / worksheet for this store. */

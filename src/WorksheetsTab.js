@@ -103,7 +103,7 @@ function setPath(values, path, v) {
   return { ...values, [f]: rows };
 }
 
-function autoValues(template, ctx) {
+export function autoValues(template, ctx) {
   const out = {};
   if (!ctx) return out;
   worksheetFields(template).forEach(f => {
@@ -161,7 +161,7 @@ export function priorCombForms(list, template, stylist, date, selfId) {
   return list.filter(w => w.template === template.id && w.id !== selfId && normalizePersonName(w.values?.stylist) === who && (w.date || '') <= (date || '9999'));
 }
 
-function buildContext({ code, range, history, weeklyHistory, goals, managers, reviews, goalForRange, prevWs, template, wsList, stylist, date, selfId }) {
+export function buildContext({ code, range, history, weeklyHistory, goals, managers, reviews, goalForRange, prevWs, template, wsList, stylist, date, selfId }) {
   if (!code) return null;
   const leader = getLeaderForStoreCode(code);
   const manager = managers?.[code] || '';
@@ -177,7 +177,13 @@ function buildContext({ code, range, history, weeklyHistory, goals, managers, re
   const totals = getRangeTotals(history, weeklyHistory, from, to)[code];
   const stats = totals ? historyTotalsToReportShape(totals) : null;
   ctx.stats = stats;
-  const people = (stats?.employees || []).filter(e => (e.totalHours || 0) > 0 || (e.haircuts || 0) > 0);
+  let people = (stats?.employees || []).filter(e => (e.totalHours || 0) > 0 || (e.haircuts || 0) > 0);
+  // Bottles per person are only on file from Sales-Accrual files uploaded since
+  // 2026-12-17; store totals go back further. When people don't add up to the
+  // store, their counts are too low, so leave them blank instead.
+  const allPeople = stats?.employees || [];
+  ctx.bottlesPartial = !!stats && allPeople.reduce((a, e) => a + (e.bottles || 0), 0) < (stats.bottles || 0) * 0.98;
+  if (ctx.bottlesPartial) people = people.map(e => ({ ...e, bottles: null }));
   ctx.stylists = [...people].sort((a, b) => (b.haircuts || 0) - (a.haircuts || 0));
   ctx.managerStats = manager ? people.find(e => normalizePersonName(e.name) === normalizePersonName(manager)) || null : null;
   const g = field => goalForRange ? goalForRange(goals, code, field, from, to).value : null;
@@ -202,7 +208,8 @@ function hintFor(f, ctx) {
   }
   if (f.auto === 'salonMetrics' || f.auto === 'stylists' || f.auto === 'managerMetrics') {
     if (f.auto === 'managerMetrics' && ctx.manager && !ctx.managerStats) return `No numbers found for ${ctx.manager} on these dates; type them in.`;
-    return ctx.stats ? `📊 Current numbers filled from the dashboard for ${ctx.rangeLabel}. Type your comments next to them.` : `No sales data on file for ${ctx.rangeLabel}.`;
+    const bottlesNote = f.auto !== 'salonMetrics' && ctx.bottlesPartial && (f.metrics || f.rowLabels || []).includes('bottles') ? ' Bottles per person aren’t on file for all of these dates, so they’re left blank.' : '';
+    return ctx.stats ? `📊 Current numbers filled from the dashboard for ${ctx.rangeLabel}. Type your comments next to them.${bottlesNote}` : `No sales data on file for ${ctx.rangeLabel}.`;
   }
   return null;
 }
@@ -296,7 +303,7 @@ function WorksheetPicker({ onPick, withShearCheck, onShearCheck, only }) {
   );
 }
 
-function WorksheetForm({ template, opened, startCode, startStylist = '', list, groups, history, weeklyHistory, goals, managers, reviews, goalForRange, onSave, onEmail, notify, userName, onDone }) {
+function WorksheetForm({ template, opened, ownOnly = false, startCode, startStylist = '', list, groups, history, weeklyHistory, goals, managers, reviews, goalForRange, onSave, onEmail, notify, userName, onDone }) {
   const [form, setForm] = useState(() => {
     if (opened) {
       const f = { ...emptyForm(template.id), code: opened.code, date: opened.date, values: opened.values || {}, savedId: opened.id, emails: opened.emails || null, noAuto: true, sent: Object.fromEntries(Object.entries(opened.emails || {}).map(([k, e]) => [k, e.to])) };
@@ -310,6 +317,9 @@ function WorksheetForm({ template, opened, startCode, startStylist = '', list, g
     if (startCode) return draft && draft.code === startCode ? draft : { ...emptyForm(template.id), code: startCode };
     return draft || emptyForm(template.id);
   });
+  // Managers can read a sheet their DL filled out, but not change it (the
+  // server refuses it too, api/_worksheets.js).
+  const readOnly = !!opened && ownOnly && opened.by !== userName;
   const [busy, setBusy] = useState(null);
   useEffect(() => { if (!opened) saveDraft(form); }, [form, opened]);
 
@@ -349,7 +359,7 @@ function WorksheetForm({ template, opened, startCode, startStylist = '', list, g
   // Submit = save, then email Leadership + DL + manager (submitToAll).
   const missing = !form.code ? 'Pick a salon at the top.' : isComb && !stylist.trim() ? 'Type the stylist’s name at the top.' : isComb && !form.values.origin ? 'Circle the origin of the feedback at the top.' : null;
   const submit = async () => {
-    if (missing || busy) return;
+    if (missing || busy || readOnly) return;
     setBusy('submit');
     const key = formKey(form);
     const id = await saveWs();
@@ -363,6 +373,7 @@ function WorksheetForm({ template, opened, startCode, startStylist = '', list, g
 
   return (
     <div className={`sc-form ws-form ${template.comb ? `ws-form--${template.comb}` : ''}`}>
+      <fieldset className="ws-fieldset" disabled={readOnly}>
       <div className="sc-card ws-title-card">
         <p className="ws-sheet-title">{template.title}</p>
         <p className="ws-sheet-sub">{template.sub}</p>
@@ -398,15 +409,18 @@ function WorksheetForm({ template, opened, startCode, startStylist = '', list, g
           )}
         </div>
       ))}
+      </fieldset>
 
       <div className="sc-card sc-footer">
         <p className="ws-tagline">{template.tagline}</p>
         <div className="sc-footer-btns">
           {!opened && <button type="button" className="link-btn" onClick={startOver} disabled={!!busy}>Start over</button>}
-          {opened && <button type="button" className="link-btn" onClick={finish} disabled={!!busy}>Close without sending</button>}
-          <button type="button" className="sc-btn-save sc-btn-submit" disabled={!!missing || !!busy} onClick={submit}>{busy === 'submit' ? 'Submitting…' : 'Submit'}</button>
+          {opened && <button type="button" className="link-btn" onClick={finish} disabled={!!busy}>{readOnly ? 'Close' : 'Close without sending'}</button>}
+          {!readOnly && <button type="button" className="sc-btn-save sc-btn-submit" disabled={!!missing || !!busy} onClick={submit}>{busy === 'submit' ? 'Submitting…' : 'Submit'}</button>}
         </div>
-        {missing
+        {readOnly
+          ? <p className="sc-footer-hint">Filled out by {opened.by || 'someone else'}. You can read it, but only they can change it.</p>
+          : missing
           ? <p className="sc-footer-hint">{missing}</p>
           : <p className="sc-footer-hint">Submit saves this {isComb ? 'form' : 'worksheet'} and emails it to Leadership, {leader ? leader.leaderName : 'the DL (none on file)'} and {form.values.salonLeader || managerName || 'the store manager'}.</p>}
       </div>

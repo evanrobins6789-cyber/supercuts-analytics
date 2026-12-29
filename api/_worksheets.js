@@ -13,6 +13,7 @@
 import { createServiceClient, requireSession } from '../src/serverAuth.js';
 import { STORE_CODE_TO_NAME } from '../src/storeDirectory.js';
 import { WS_METRICS, cleanWorksheetValues, getWorksheet, isCombTemplate, combStepFor } from '../src/worksheets.js';
+import { WORKSHEET_ROLES } from '../src/scopeFilter.js';
 import { SALON_CHECK_SEND_TO, sendStoreEmail, storeEmailSetupError } from './_salon-check.js';
 import { BRAND, FONT, escapeHtml } from './leaderboard-email.js';
 
@@ -32,7 +33,10 @@ function cleanEmailLog(emails) {
 
 // patch: { [code]: { [id]: worksheet | null } } -> { patch } or { error, status }.
 // Store scoping is checked by the caller, like every other patchable key.
-export function cleanWorksheetPatch(patch, employee) {
+// existing: the saved worksheets, needed for a manager, who may only change
+// sheets they filled out themselves (a DL's visit report is read-only to them).
+export function cleanWorksheetPatch(patch, employee, existing = null) {
+  const isManager = employee.role === 'manager';
   if (!patch || typeof patch !== 'object') return { error: 'Nothing to save.' };
   const out = {};
   for (const [code, list] of Object.entries(patch)) {
@@ -46,13 +50,15 @@ export function cleanWorksheetPatch(patch, employee) {
         continue;
       }
       if (!w || typeof w !== 'object') return { error: 'A worksheet must be an object.' };
+      const saved = existing?.[code]?.[id];
+      if (isManager && saved && saved.by !== employee.name) return { error: 'Only the person who filled out this worksheet can change it.', status: 403 };
       const template = getWorksheet(w.template);
       if (!template) return { error: 'Unknown worksheet.' };
       if (!ISO_DATE.test(w.date || '')) return { error: 'Pick the visit date.' };
       out[code][id] = {
         id, code, template: template.id, date: w.date,
         values: cleanWorksheetValues(template, w.values),
-        by: str(w.by, 120) || employee.name || '',
+        by: (isManager ? '' : str(w.by, 120)) || employee.name || '',
         savedAt: str(w.savedAt, 40) || new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         ...cleanEmailLog(w.emails),
@@ -152,7 +158,7 @@ export async function handleWorksheetEmail(req, res) {
     res.status(401).json({ error: sessionError });
     return;
   }
-  if (employee.role !== 'owner' && !(employee.role === 'district_leader' && (employee.store_codes || []).includes(code))) {
+  if (employee.role !== 'owner' && !(WORKSHEET_ROLES.has(employee.role) && (employee.store_codes || []).includes(code))) {
     res.status(403).json({ error: 'You can only email worksheets for your own stores.' });
     return;
   }

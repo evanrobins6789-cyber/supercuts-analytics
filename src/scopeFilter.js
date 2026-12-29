@@ -27,6 +27,9 @@ export const FOCUS_ROLES = new Set(['owner', 'district_leader']);
 // the owner sees all of them. Only the owner can delete a visit.
 export const SALON_CHECK_ROLES = FOCUS_ROLES;
 
+// Worksheets tab: managers too, for their own store (user, 2026-12-28).
+export const WORKSHEET_ROLES = new Set(['owner', 'district_leader', 'manager']);
+
 
 function filterStylistReport(payload, allowed) {
   if (!payload) return payload;
@@ -139,9 +142,9 @@ export function filterPayload(key, payload, employee) {
     if (employee.role === 'manager') return salonScoresOnly(payload, allowed);
     return {};
   }
-  // Worksheets tab (2026-12-05): DLs get their own stores' worksheets;
-  // managers and employees get none.
-  if (key === 'worksheets') return employee.role === 'district_leader' ? filterCodeKeyedObject(payload, allowed) : {};
+  // Worksheets tab: DLs and managers get their own stores' worksheets;
+  // employees get none.
+  if (key === 'worksheets') return WORKSHEET_ROLES.has(employee.role) ? filterCodeKeyedObject(payload, allowed) : {};
   if (key === 'salon_check_questions') return employee.role === 'district_leader' ? payload : {};
   // Gift card sales: a DL gets their own stores' days (Gift Cards tab, the
   // user's call 2026-11-03); managers/employees get nothing. Same

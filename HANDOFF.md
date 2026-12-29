@@ -71,6 +71,15 @@
 
 ### Everything else, newest first
 
+**Managers get the Worksheets tab; Retail $ and Bottles on the Salon Visit Report; Annette Kobler (2026-12-28).**
+- **Worksheets for managers**: `WORKSHEET_ROLES` (src/scopeFilter.js) = owner, DL, manager; own stores only, on the server too. They get the Salon Visit Report, Manager Follow Up and Comb Forms, plus everything saved for their store. **My calls**: a sheet someone else filled out is read-only to them (server 403s; the server also sets `by` to their login name), and the Shear Check sheet is not shown (managers stay scores-only, user 11-16). The Comb Coaching tab is still DL/owner.
+- **Reviews**: managers already had the tab, filtered to their store. No change (checked with live data: 184 reviews for Harrisburg).
+- **Salon Visit Report section 5**: Retail $ and Retail Bottles added to the salon, manager and stylist tables (`VISIT_METRICS`). New metrics must go at the END: saved grids are read by row position. Bottles per person are only on file from 12-18 on, so when people don't add up to the store total those cells are left blank with a note (`bottlesPartial`). Re-uploading older Sales-Accrual fills them in.
+- **Annette Kobler** (employees 611, was `employee`): now `manager`, `{80180}`; `store_managers` 80180 was "Open". Needs to log out and in once (role is stored in the browser).
+- **Amber Vines / Enola**: the roster has had Enola and Harrisburg under Amber since 12-15; both codes are now on the login row (2179) too. No bug found in the grouping.
+- **Broadcasting 82993**: `store_managers` and the login (787) were already Maritza Robles. **Open**: `manager_emails` 82993 is still Marian Rodriguez, so Submit emails go to Marian until Maritza's address is given. Harrisburg has no manager email at all.
+- Verified: temp jest tests (deleted) for the manager screen and the server rules, with live Harrisburg data, + clean build. Not checked signed in as a manager on the live site.
+
 **West Chester in the store pickers + mirrors question is Cleanliness (2026-12-28).** User: Brandy D should see West Chester (81696). Her access was already right (roster, server); the store was missing from drop-downs because they used only the Stylist Report on file (59 stores, uploaded before West Chester opened).
 - New `pickerStores(report, employeesByStore)` in `src/storeDirectory.js`: report stores plus any store with recent sales history. Used by Shear Check (both places), Worksheets, Comb Coaching and Goals, for every login. Scope unchanged: both inputs are already filtered per login.
 - **Setup → Managers, Manager Emails and Milestone Goals use `pickerStores` too** (same day; user's condition: nothing already shown may change, metrics and goals included). The Stylist Report on file is from July 1–15 and is no longer uploaded; don't ask for a new one. Checked on live data: the 59 existing rows are identical, West Chester is the only one added, and it has no manager, milestone or goal saved, so goal totals don't move. Note: the Goals tab's "+$" buttons now include West Chester once last month has sales for it (its first month, Dec 2026, is partial).
