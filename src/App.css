@@ -2778,6 +2778,28 @@ button.sixty-kpi { cursor: pointer; }
 .ws-old-goals { display: block; margin-top: 3px; font-size: 11px; color: #6B7684; }
 .ws-comment { min-width: 180px; resize: vertical; font-family: inherit; }
 .ws-embedded .sc-head { margin-top: 4px; }
+.sc-field > .ws-hint, .sc-field > .ws-auto-hint { text-transform: none; letter-spacing: normal; font-weight: 400; }
+/* Dec 31 sheets: bullets under a checkbox, walk-through comments, photos, SUPER chart */
+.ws-checks--stacked { grid-template-columns: 1fr; }
+.ws-check--head { font-weight: 700; color: var(--navy); }
+.ws-bullets { margin: 4px 0 2px; padding-left: 44px; font-size: 13px; line-height: 1.5; color: var(--ink-soft); }
+.ws-checknote { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 14px; align-items: center; padding: 4px 0; }
+.ws-checknote .text-input { margin-bottom: 0; min-width: 0; width: 100%; box-sizing: border-box; }
+.ws-photos { margin-top: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.ws-photos .sc-photos { padding: 4px 0; border-top: none; background: none; }
+.ws-photo-btn { display: inline-flex; align-items: center; padding: 8px 14px; border: 1.5px solid var(--navy-2); border-radius: 8px; background: #fff; color: var(--navy-2); font-size: 14px; font-weight: 600; cursor: pointer; }
+.ws-super { margin-top: 2px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.ws-super summary { cursor: pointer; font-weight: 700; font-size: 14px; color: var(--navy); }
+.ws-super-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 10px 0 6px; }
+.ws-super-col { border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: #FAFBFC; }
+.ws-super-letter { margin: 0; text-align: center; font-size: 24px; font-weight: 800; color: var(--navy); }
+.ws-super-title { margin: 0 0 6px; text-align: center; font-size: 12px; font-weight: 700; text-transform: uppercase; color: var(--navy-2); }
+.ws-super-item { margin: 0; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.35; color: #333; }
+.ws-super-item b { text-transform: uppercase; color: var(--navy); }
+@media (max-width: 760px) {
+  .ws-super-grid { grid-template-columns: 1fr; }
+  .ws-checknote { grid-template-columns: 1fr; padding: 6px 0; }
+}
 
 /* Shear Check: big start button + summary */
 .sc-start-big { display: flex; align-items: center; gap: 14px; width: 100%; margin: 4px 0 12px; padding: 16px 18px; border-radius: 14px; border: 0; background: linear-gradient(135deg, var(--navy), var(--navy-2)); color: #fff; text-align: left; cursor: pointer; box-shadow: 0 3px 10px rgba(20,42,74,.25); font-family: 'Inter', sans-serif; }

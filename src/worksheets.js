@@ -3,8 +3,8 @@
 // email (api/_worksheets.js), so the fields can't drift between them.
 //
 // Category "Salon Visit" holds the two sheets the user gave us:
-//   - Salon_Visit_Report_Printable_Updated (1).pdf  → 'salon-visit-report'
-//   - Salon_Leader_Visit_Worksheet.pdf             → 'salon-leader-worksheet' (shown as "Manager Follow Up")
+//   - Salon_Visit_Report_Condensed (1).pdf          → 'salon-visit-report-v2'
+//   - Salon_Leader_Visit_Worksheet_Updated (1).pdf  → 'salon-leader-worksheet-v2' (shown as "Manager Follow Up")
 //
 // Saved worksheets live in the `worksheets` weekly_report row:
 //   { [storeCode]: { [id]: { id, code, template, date, values, by, savedAt, emails } } }
@@ -23,6 +23,18 @@
 //   choice                   one option id (round buttons, like "circle one")
 //   stylist                  a stylist's name (text, the store's stylists suggested)
 //   note                     fixed text, nothing to fill in
+//   checknotes               { [optionId]: { on: true, note } }: a checkbox + a comment each
+//   super                    the printed SUPER behaviors chart, nothing to fill in
+// A `checks` option can have `bullets` (shown under it, not ticked one by one).
+//
+// Versions (2026-12-31): leadership replaced both Salon Visit sheets. The old
+// ones stay here as `retired` so saved ones still open, edit and email exactly
+// as filled out; they're not offered for new visits. `family` ties the
+// versions together (last visit's commitments, the Saved filter, Tilly).
+//
+// Photos (2026-12-31): a saved worksheet can have photos: { [sectionId]:
+// [paths] }, same private bucket as Shear Check. Every section takes them
+// except the first (info) and ones marked `noPhotos`.
 // `auto` on a field says what picking a store fills in (src/WorksheetsTab.js).
 
 export const WORKSHEET_CATEGORIES = [
@@ -39,6 +51,8 @@ export const WS_METRICS = {
   tsth: { label: 'TSTH', key: 'tsth', fmt: 'rate' },
   rpc: { label: 'RPC', key: 'rpc', fmt: 'rate' },
   cpc: { label: 'CPC', key: 'cpc', fmt: 'rate' },
+  at: { label: 'AT', key: 'avgTicket', fmt: 'rate' },
+  color: { label: 'Color $', key: 'colorSales', fmt: 'money' },
   retail: { label: 'Retail $', key: 'retail', fmt: 'money' },
   bottles: { label: 'Retail Bottles', key: 'bottles', fmt: 'int' },
   ss: { label: 'Signature Services', key: 'signatureSCount', fmt: 'int' },
@@ -57,7 +71,32 @@ export function fmtWsMetric(m, v) {
 // Saved grids are read by row position, so new metrics go at the END: adding one
 // in the middle would move the comments on sheets already saved.
 const VISIT_METRICS = ['cuts', 'cph', 'tsth', 'rpc', 'cpc', 'ss', 'retail', 'bottles'];
+// The Dec 2026 sheets' own columns, in the paper's order (new template ids, so
+// no saved sheet depends on the older order above).
+const STYLIST_METRICS_V2 = ['cuts', 'cph', 'tsth', 'at', 'retail', 'bottles', 'color', 'ss'];
+const LEADER_METRICS_V2 = ['sales', 'cuts', 'cph', 'tsth', 'at', 'retail', 'bottles', 'rpc', 'color', 'cpc', 'plusOnes', 'ss'];
 const ta = (id, label, hint, extra = {}) => ({ id, type: 'textarea', label, hint, ...extra });
+
+// One checkbox with its bullet points, as printed.
+const check = (id, label, bullets) => ({ id, type: 'checks', options: [{ id: 'done', label, bullets }] });
+
+// "Earn the Return" chart (Salon Visit Report page 5): S-U-P-E-R, 5 each.
+export const SUPER_BEHAVIORS = [
+  { letter: 'S', title: 'Start with the Guest', items: [['Greet', 'the guest using the word “Welcome.”'], ['Show', 'the guest the product you are using during the service.'], ['Use', 'product in the hair prior to cutting.'], ['Start', 'your shift by taking 3 products off the retail shelf.'], ['Use', 'the guest’s name throughout the service.']] },
+  { letter: 'U', title: 'Understand the Need', items: [['Ask', 'open-ended questions during the consultation.'], ['Ask', 'the guest what they like and don’t like about their hair.'], ['Offer', 'a Signature Service to guests who are getting a shampoo.'], ['Offer', 'an additional service during the consultation.'], ['Share', 'one product recommendation with every guest.']] },
+  { letter: 'P', title: 'Personalize the Recommendation', items: [['Connect', 'a recommendation to the guest’s needs.'], ['Offer', 'one simple at-home styling tip.'], ['Offer', 'the products used at the retail shelf before closing the ticket.'], ['Recommend', 'a product based on something the guest told you.'], ['Use', '“Because your hair is…” when you make a recommendation.']] },
+  { letter: 'E', title: 'Educate with Expertise', items: [['Demonstrate', 'how to use a product.'], ['Introduce', 'a product during the service.'], ['During', 'the service, take the products you are using off the retail shelf.'], ['Offer', 'every guest a shampoo recommendation.'], ['Learn', 'the benefits of 3 of your favorite products on the shelf.']] },
+  { letter: 'R', title: 'Recommend with Confidence', items: [['Explain', 'why you selected a product during the service.'], ['Confirm', 'the guest feels good about their service.'], ['Offer', 'the products used by saying, “What products would you like to start with?”'], ['Ask', 'the guest to refer you to a friend.'], ['Thank', 'the guest for coming in and invite them back.']] },
+];
+const superFields = () => SUPER_BEHAVIORS.map(b => ({ id: `super${b.letter}`, type: 'text', wide: true, label: `${b.letter} · ${b.title}` }));
+const shearDate = () => ({ id: 'shearDate', type: 'date', label: 'SHEAR CHECK completed on', hint: '1 SHEAR CHECK report per month.', auto: 'shearCheck' });
+const STAGES_NOTE = 'The 3 Stages of Coaching (This is how we do it): Coaching in the Moment · Coaching for Awareness · Coaching for Performance';
+
+// Photos per section: 6 like Shear Check, more on the walk-through.
+export const sectionTakesPhotos = (t, sec) => t.sections[0] !== sec && !sec.noPhotos;
+export const sectionMaxPhotos = sec => sec.maxPhotos || 6;
+export const worksheetPhotoPaths = ws => Object.values(ws?.photos || {}).flat();
+export const worksheetFamily = t => t?.family || t?.id || null;
 
 // ─── Comb Coaching forms (2026-12-17) ────────────────────────────────────
 // The printed BLUE COMB FORM.pdf / RED COMB FORM.pdf, from the "Comb Coaching
@@ -107,9 +146,9 @@ function combForm({ id, comb, title, kind, sub, steps }) {
         ],
       },
       { id: 'discussion', title: 'Summary of Discussion & Goals', fields: [ta('summary', '', 'What happened, what the stylist shared about the service, and the clear goals you set together. Facts, not emotion.', { rows: 6 })] },
-      { id: 'wow', title: 'How Can I “WOW” Next Time', fields: [ta('wow', '', 'What the stylist will do differently next time.', { rows: 5 })] },
+      { id: 'wow', noPhotos: true, title: 'How Can I “WOW” Next Time', fields: [ta('wow', '', 'What the stylist will do differently next time.', { rows: 5 })] },
       {
-        id: 'occurrence', title: 'Which Form Is This? · Coaching Step', fields: [
+        id: 'occurrence', noPhotos: true, title: 'Which Form Is This? · Coaching Step', fields: [
           { id: 'occurrence', type: 'choice', label: 'Circle one', options: steps.map(s => ({ id: s.id, label: s.label })), auto: 'occurrence' },
           { id: 'stepNote', type: 'note', text: `Coaching steps: ${steps.map(s => `${s.label}: ${s.step}`).join(' · ')}` },
           { id: 'stepDone', type: 'checks', label: 'Follow-up', options: [{ id: 'done', label: 'Coaching step completed' }] },
@@ -117,7 +156,7 @@ function combForm({ id, comb, title, kind, sub, steps }) {
         ],
       },
       {
-        id: 'sign', title: 'Signatures', fields: [
+        id: 'sign', noPhotos: true, title: 'Signatures', fields: [
           { id: 'stylistSignature', type: 'text', label: 'Stylist Signature', placeholder: 'Stylist types their name' },
           { id: 'managerSignature', type: 'text', label: 'Manager Signature', placeholder: 'Manager types their name' },
           { id: 'dlSignature', type: 'text', label: 'DL Signature', placeholder: 'DL types their name', auto: 'dl' },
@@ -130,8 +169,225 @@ function combForm({ id, comb, title, kind, sub, steps }) {
 export const combStepFor = (template, occurrence) => (COMB_STEPS[template?.comb] || []).find(s => s.id === String(occurrence)) || null;
 
 export const WORKSHEETS = [
+  // Salon_Visit_Report_Condensed (1).pdf (user, 2026-12-31)
+  {
+    id: 'salon-visit-report-v2',
+    family: 'salon-visit-report',
+    category: 'salon-visit',
+    title: 'Salon Visit Report',
+    sub: 'Brilliant at the Basics · Every Detail Matters… Earn the Return',
+    tagline: 'Every Detail Matters… EARN THE RETURN. Leave the salon better than you found it.',
+    sections: [
+      {
+        id: 'info', title: 'Visit Info', fields: [
+          { id: 'dl', type: 'text', label: 'District Leader', auto: 'dl' },
+          { id: 'salonLeader', type: 'text', label: 'Salon Leader', auto: 'manager' },
+          { id: 'team', type: 'text', label: 'Team Members on Shift', wide: true, placeholder: 'Names, comma separated' },
+        ],
+      },
+      {
+        id: 'walk', title: 'Brilliant at the Basics', maxPhotos: 12,
+        photoHint: 'Add pictures to highlight successes, identify opportunities and document areas requiring follow-up.',
+        intro: 'See the salon through the eyes of the guest. Begin every salon visit with a complete walk-through from the front door to the back door. Evaluate cleanliness, organization, maintenance, professional appearance and overall guest readiness. Ensure every area reflects our standards of excellence and creates a welcoming environment for every guest.',
+        fields: [
+          {
+            id: 'walkAreas', type: 'checknotes', label: 'Pay particular attention to:', options: [
+              { id: 'exterior', label: 'Exterior appearance, entrance, windows and signage' },
+              { id: 'reception', label: 'Reception, waiting area and retail displays' },
+              { id: 'stations', label: 'Stylist stations, mirrors, chairs and floors' },
+              { id: 'shampoo', label: 'Shampoo area and restrooms' },
+              { id: 'backroom', label: 'Backroom cleanliness and organization' },
+              { id: 'safety', label: 'Safety and sanitation standards' },
+              { id: 'atmosphere', label: 'Overall salon atmosphere and team professionalism' },
+            ],
+          },
+          ta('walkNotes', 'Observations', 'Document positive observations, opportunities identified, immediate corrections made and outstanding items requiring follow-up.', { rows: 4 }),
+          shearDate(),
+          { id: 'nonNeg', type: 'note', text: 'Every salon visit, three non-negotiables: RECOGNIZE at least one positive behavior · COACH at least one behavior · ESTABLISH one clear, measurable commitment.' },
+        ],
+      },
+      {
+        id: 's1', title: '1. Follow-Up from Previous Visit', fields: [
+          check('followUpCheck', 'Review Previous Visit Commitments', ['Review progress on established action plans and commitments.', 'Recognize completed commitments and progress made.', 'Identify outstanding issues and establish next steps, ownership and completion dates.']),
+          ta('followUp', 'Follow-Up / Outstanding Items', '', { rows: 5, auto: 'previous' }),
+        ],
+      },
+      {
+        id: 's2', title: '2. Daily Operations & Accountability', fields: [
+          check('cutGoalCheck', 'Daily Cut Goal Sheet', ['Salon cut goal reflects 3–5 additional cuts per day above the current daily average.', 'Daily cut goal sheet is up to date and reviewed with the team.', 'Sheet is posted at the front desk.']),
+          check('closeoutCheck', 'Closeout & Bank Deposits', ['Daily closeout sheets are completed.', 'Bank deposits are current; deposit receipts and bag tags are attached.', 'Review the deposit report to ensure all deposits are accounted for.', 'Overs and shorts are reviewed.', 'Refunds are reviewed.']),
+          check('inventoryCheck', 'Inventory – Current & Accurate', ['Physical inventory counts match Zenoti.', 'Product order is completed and within budget.', 'Product shelves are dusted; products are clean and shelves are organized.']),
+          ta('opsNotes', 'Opportunities / Action Items', '', { rows: 4, auto: 'cutGoalHint' }),
+        ],
+      },
+      {
+        id: 's3', title: '3. Guest Experience', fields: [
+          {
+            id: 'guestChecks', type: 'checks', label: 'Guest Feedback & Stylist Follow-Up', stacked: true, options: [
+              { id: 'review', label: 'Review guest feedback and any guest concerns from the previous week in the Reviews tab.' },
+              { id: 'resolved', label: 'Ensure all guest concerns have been addressed and resolved with the guest.' },
+              { id: 'comb', label: 'Provide positive or constructive feedback to the stylist and document it on the appropriate Blue or Red Comb sheet.' },
+              { id: 'plan', label: 'Create an action plan for the stylist, when needed, to prevent guest concerns from recurring.' },
+              { id: 'gold', label: 'Utilize the Gold Comb button on positive reviews that specifically recognize stylists for providing an amazing guest experience.' },
+            ],
+          },
+          ta('guestNotes', 'Opportunities / Action Items', '', { rows: 4, auto: 'reviewsHint' }),
+        ],
+      },
+      {
+        id: 's4', title: '4. Scheduling, Staffing & Recruitment', fields: [
+          check('scheduleCheck', 'Review Schedules & Staffing', ['Identify scheduling opportunities for growth.', 'Ensure schedules support building the salon’s cut count by 3–5 additional cuts per day.', 'Review and approve upcoming schedules, ensuring staffing aligns with the business needs of the salon.', 'Verify schedules are entered and approved in Zenoti at least two weeks in advance.']),
+          check('recruitCheck', 'Recruitment Tracker', ['Review the recruitment tracker in the Recruitment tab.', 'Contact upcoming stylists; review 90-, 60- and 30-day touchpoints as applicable.', 'Establish an action plan outlining the next steps with each prospective stylist.']),
+          ta('staffingNotes', 'Opportunities / Action Items', '', { rows: 4 }),
+        ],
+      },
+      {
+        id: 's5', title: '5. Salon Performance & Goal Setting', fields: [
+          check('performanceCheck', 'Review Salon Performance', ['Review the previous week’s and/or month’s salon performance against established goals using the weekly report and/or scoreboard.', 'Identify successes and opportunities; develop strategies to improve overall salon performance.']),
+          check('goalBoardCheck', 'Goal Board', ['Verify weekly numbers are accurately posted, updated and communicated to the team.']),
+          { id: 'perfRange', type: 'daterange', label: 'Individual Stylist Performance: Date Range', auto: 'range' },
+          { id: 'stylists', type: 'stylists', label: '', metrics: STYLIST_METRICS_V2, rows: 12, maxRows: 25, auto: 'stylists' },
+          ta('performanceNotes', 'Opportunities / Action Items', '', { rows: 4 }),
+        ],
+      },
+      {
+        id: 's6', title: '6. Earn the Return - SUPER Behaviors', fields: [
+          { id: 'superChart', type: 'super' },
+          { id: 'superNote', type: 'note', text: 'Team Behavior Focus: What behaviors are we working on as a team to ensure we Earn the Return of every guest?' },
+          ...superFields(),
+          ta('growthActions', 'Opportunities to Grow the Business & Achieve Goals', 'What actions will you take with your team this week to grow the business and achieve your salon goals?', { rows: 4 }),
+        ],
+      },
+      {
+        id: 's7', title: '7. Local Salon Marketing', fields: [
+          check('parketingCheck', 'Parketing', ['Verify signage is displayed in the parking lot.', 'Ensure signage is clean, current, professional and placed in an approved location.', 'Identify opportunities to increase salon visibility and awareness.']),
+          check('communityCheck', 'Community Engagement', ['Identify opportunities to connect with potential guests within the community.', 'Develop relationships that increase salon awareness and attract new guests.']),
+          { id: 'marketingPlan', type: 'grid', label: 'Marketing Plan', hint: 'Identify one marketing initiative to attract new guests, support salon growth goals and build the business.', rows: 1, maxRows: 6, columns: [{ id: 'initiative', label: 'Marketing Initiative', wide: true }, { id: 'person', label: 'Person Responsible' }, { id: 'due', label: 'Due Date', type: 'date' }, { id: 'result', label: 'Expected Results', wide: true }] },
+          ta('prevMarketing', 'Results of Previous Marketing Efforts (What has worked in the past?)', ''),
+        ],
+      },
+      {
+        id: 's8', title: '8. Salon Leader Development', fields: [
+          check('leadershipCheck', 'Leadership & Accountability', ['Meet with the Salon Leader to discuss successes, challenges and leadership opportunities.', 'Review the actions the Salon Leader is taking to drive business results, develop their team and hold team members accountable.', 'Identify a specific coaching opportunity to strengthen the Salon Leader’s leadership skills.', 'Establish a leadership commitment to be followed up on during the next salon visit.']),
+          ta('leadershipHighlights', 'Discussion Highlights', ''),
+          ta('leadershipFocus', 'Leadership Development Focus', ''),
+          ta('slCommitment', 'Salon Leader’s Commitment', ''),
+          { id: 'stagesNote', type: 'note', text: STAGES_NOTE },
+          check('coachingCheck', 'Coaching & Team Development', ['Review coaching conversations conducted since the last salon visit.', 'Evaluate the effectiveness of coaching conversations and reinforce the importance of utilizing the appropriate stage of coaching.']),
+          check('journeyCheck', 'New Stylist Development - Journey to Success', ['Review the new stylist’s progress on their Journey to Success.', 'Verify first-week goals, weekly training and coaching expectations, and 30-, 60- and 90-day milestones.', 'Meet with the new stylist to discuss successes, challenges, confidence and opportunities.', 'Evaluate the support, coaching and feedback provided by the Salon Leader.', 'Establish next steps to keep the stylist on track for success.']),
+          { id: 'newStylists', type: 'grid', label: '', rows: 2, maxRows: 10, columns: [{ id: 'name', label: 'Stylist Name', stylist: true }, { id: 'stage', label: 'Journey Stage' }, { id: 'progress', label: 'Progress / Opportunities', wide: true }, { id: 'next', label: 'Next Steps', wide: true }] },
+          { id: 'noNewStylists', type: 'checks', options: [{ id: 'none', label: 'No new stylists currently in training.' }] },
+        ],
+      },
+      {
+        id: 's9', title: '9. Team Engagement, Recognition & Motivation', fields: [
+          check('teamCheck', 'Team Engagement & Communication', ['Connect with team members on shift to discuss current company initiatives and communicate expectations.', 'Identify concerns, obstacles or additional support needed to help the team succeed.']),
+          ta('teamComm', 'Discussion Highlights', ''),
+          check('recognitionCheck', 'Recognition & Celebrating Success', ['Recognize salon and individual accomplishments.', 'Reinforce positive behaviors that contribute to salon growth, team culture and guest retention.']),
+          ta('recognition', 'Recognition Highlights', ''),
+          check('contestCheck', 'Salon Contests & Team Motivation', ['Review current contests, team participation and progress.', 'Encourage engagement from the entire team.', 'Create fun and motivating salon contests that support business goals and reinforce positive behaviors.']),
+          ta('contests', 'Contest / Ideas / Action Plan', ''),
+        ],
+      },
+      {
+        id: 's10', title: '10. In-Salon Observation & Coaching', fields: [
+          check('observeCheck', 'Observe the Guest Experience', ['Observe the guest experience from the waiting area, viewing the salon through the eyes of the guest.', 'Be mindful of the use of the Supercuts technique and the stylist’s interaction with the guest from check-in to check-out.']),
+          ta('observations', 'Observations', ''),
+          check('superCheck', 'Earn the Return - SUPER Behaviors', ['Identify which SUPER behaviors are being demonstrated that contribute to earning the return of our guests.', 'Identify missed opportunities and behaviors that need coaching or reinforcement.']),
+          ta('coachingOpportunities', 'Coaching Opportunities', ''),
+          check('momentCheck', 'Coaching in the Moment', ['Identify opportunities to offer additional services and recommend products.', 'Provide immediate feedback through Coaching in the Moment.', 'Build stylist confidence through role-playing, demonstrations and positive reinforcement.']),
+          ta('coachingHighlights', 'Coaching Highlights', ''),
+          { id: 'stylistCoaching', type: 'grid', label: 'Individual Stylist Coaching & Recognition', hint: 'Document specific behaviors observed, feedback provided and commitments made by the stylist.', rows: 3, maxRows: 15, columns: [{ id: 'name', label: 'Stylist Name', stylist: true }, { id: 'behavior', label: 'Specific Behavior Recognized or Coached', wide: true }, { id: 'commitment', label: 'Stylist Commitment', wide: true }] },
+        ],
+      },
+      {
+        id: 's11', title: '11. Action Plan & Accountability', fields: [
+          check('prioritiesCheck', 'Establish Top Three Priorities', ['Identify the three most impactful opportunities from today’s visit to focus on until the next salon visit.', 'Establish clear action steps, ownership, expected results and completion dates.']),
+          { id: 'actionPlan', type: 'grid', label: '', rows: 3, maxRows: 3, columns: [{ id: 'priority', label: 'Priority / Opportunity', wide: true }, { id: 'action', label: 'Action Required', wide: true }, { id: 'person', label: 'Person Responsible' }, { id: 'result', label: 'Expected Results', wide: true }, { id: 'due', label: 'Due Date', type: 'date' }] },
+          check('dlSupportCheck', 'District Leader Support', ['Identify resources, coaching or additional follow-up needed from the District Leader to support the successful completion of the action plan.']),
+          ta('dlSupport', '', ''),
+        ],
+      },
+      {
+        id: 's12', title: '12. Overall Salon Visit', fields: [
+          check('summaryCheck', 'Visit Summary', ['Summarize the overall salon visit.', 'Recognize accomplishments and celebrate progress.', 'Reinforce expectations and identify opportunities for follow-up during the next visit.']),
+          ta('summary', '', '', { rows: 5 }),
+          { id: 'nextVisit', type: 'date', label: 'Anticipated Date of Next Visit' },
+          { id: 'dlSignature', type: 'text', label: 'District Leader', placeholder: 'Type your name', auto: 'dl' },
+          { id: 'slSignature', type: 'text', label: 'Salon Leader', placeholder: 'Salon Leader types their name' },
+        ],
+      },
+    ],
+  },
+  // Salon_Leader_Visit_Worksheet_Updated (1).pdf (user, 2026-12-31)
+  {
+    id: 'salon-leader-worksheet-v2',
+    family: 'salon-leader-worksheet',
+    category: 'salon-visit',
+    // Called "Manager Follow Up" on the site (user, 2026-12-05).
+    title: 'Manager Follow Up',
+    sub: 'Salon Leader Visit Worksheet · Every Detail Matters… Earn the Return',
+    tagline: 'Recognize / Coach / Commit. Make your salon better every day.',
+    sections: [
+      {
+        id: 'info', title: 'Visit Info', fields: [
+          { id: 'salonLeader', type: 'text', label: 'Salon Leader', auto: 'manager' },
+          { id: 'dl', type: 'text', label: 'District Leader', auto: 'dl' },
+        ],
+      },
+      { id: 'walk', title: 'Brilliant at the Basics', maxPhotos: 12, fields: [shearDate(), ta('basics', '', 'What walk-through opportunities do I need to correct or follow up on?')] },
+      { id: 'w1', title: '1. Follow-Up from Previous Visit', fields: [ta('followUp', '', 'What have I accomplished? What still needs attention?', { rows: 4, auto: 'previous' })] },
+      { id: 'w2', title: '2. Daily Operations & Accountability', fields: [ta('opsNotes', '', 'What must I correct? (Daily cut goals, closeout, deposits, inventory)', { auto: 'cutGoalHint' })] },
+      { id: 'w3', title: '3. Guest Experience', fields: [ta('guest', '', 'Reviews tab: What feedback or action plan will prevent guest concerns from recurring?', { auto: 'reviewsHint' })] },
+      { id: 'w4', title: '4. Scheduling, Staffing & Recruitment', fields: [ta('scheduling', '', 'What scheduling or staffing actions and Recruitment tab follow-ups do I need to complete?')] },
+      {
+        id: 'w5', title: '5. Salon Performance & Goal Setting', fields: [
+          { id: 'perfRange', type: 'daterange', label: 'Numbers for (from / to)', auto: 'range' },
+          { id: 'metrics', type: 'grid', label: '', auto: 'salonMetrics', autoGoals: true, rowLabels: LEADER_METRICS_V2, columns: [{ id: 'actual', label: 'Actual' }, { id: 'goal', label: 'Goal' }] },
+          ta('plan', '', 'What is my plan to improve performance and keep the goal board current?'),
+        ],
+      },
+      { id: 'w6', title: '6. Earn the Return - SUPER Behaviors', intro: 'What behavior will I reinforce with my team?', fields: [{ id: 'superChart', type: 'super' }, ...superFields()] },
+      { id: 'w7', title: '7. Local Salon Marketing', fields: [ta('marketing', 'Marketing initiative (parketing / community)', ''), ta('prevMarketing', 'Results (What has worked in the past?)', '')] },
+      {
+        id: 'w8', title: 'Leadership & Accountability · 8. Salon Leader Development', intro: 'My responsibilities until the next District Leader visit.', fields: [
+          ta('leadershipHighlights', 'Feedback / Discussion Highlights', ''),
+          ta('leadershipFocus', 'Leadership Development Focus', ''),
+          ta('slCommitment', 'My Leadership Commitment', ''),
+          { id: 'stagesNote', type: 'note', text: STAGES_NOTE },
+          ta('coaching', 'Coaching & Team Development', 'What coaching will I provide or follow up on?'),
+          { id: 'newStylists', type: 'grid', label: 'New Stylist Development - Journey to Success', rows: 2, maxRows: 10, columns: [{ id: 'name', label: 'Stylist / Journey Stage', wide: true, stylist: true }, { id: 'progress', label: 'Progress / Next Steps', wide: true }] },
+          { id: 'noNewStylists', type: 'checks', options: [{ id: 'none', label: 'No new stylists currently in training.' }] },
+        ],
+      },
+      { id: 'w9', title: '9. Team Engagement, Recognition & Motivation', fields: [ta('teamComm', 'Team Engagement / Discussion', ''), ta('recognition', 'Recognition Highlights', ''), ta('contests', 'Contest / Ideas / Action Plan', '')] },
+      {
+        id: 'w10', title: '10. In-Salon Observation & Coaching', fields: [
+          ta('observations', '', 'What behaviors were recognized or coached? What will I reinforce with my team?'),
+          { id: 'stylistCoaching', type: 'grid', label: '', rows: 2, maxRows: 15, columns: [{ id: 'name', label: 'Stylist', stylist: true }, { id: 'behavior', label: 'Behavior / Coaching Focus', wide: true }, { id: 'commitment', label: 'Stylist Commitment', wide: true }, { id: 'followUp', label: 'Follow-Up Date', type: 'date' }] },
+        ],
+      },
+      {
+        id: 'w11', title: '11. Action Plan & Accountability - My Top 3 Commitments', intro: 'To be accomplished before my District Leader returns.', fields: [
+          { id: 'commitments', type: 'grid', label: '', rows: 3, maxRows: 3, columns: [{ id: 'action', label: 'Action I Will Take', wide: true }, { id: 'result', label: 'Expected Results', wide: true }, { id: 'due', label: 'Due Date', type: 'date' }, { id: 'done', label: 'Complete', type: 'check' }] },
+          ta('support', 'What support do I need from my District Leader?', ''),
+          ta('progress', 'How will I demonstrate progress at my next visit?', ''),
+        ],
+      },
+      {
+        id: 'w12', title: '12. Overall Salon Visit', fields: [
+          ta('takeaways', '', 'What are my biggest takeaways and next steps?'),
+          { id: 'slSignature', type: 'text', label: 'Salon Leader Signature', placeholder: 'Salon Leader types their name' },
+          { id: 'nextVisit', type: 'date', label: 'Next Visit' },
+          { id: 'closing', type: 'note', text: 'The District Leader’s visit may end, but the Salon Leader’s work continues.' },
+        ],
+      },
+    ],
+  },
+  // The first versions (2026-12-05 to 12-31): only for sheets saved with them.
   {
     id: 'salon-visit-report',
+    retired: true,
     category: 'salon-visit',
     title: 'Salon Visit Report',
     sub: 'District Leader tool · Brilliant at the Basics',
@@ -255,6 +511,7 @@ export const WORKSHEETS = [
   },
   {
     id: 'salon-leader-worksheet',
+    retired: true,
     category: 'salon-visit',
     // Renamed from "Salon Leader Visit Worksheet" (user, 2026-12-05); the id stays.
     title: 'Manager Follow Up',
@@ -320,12 +577,14 @@ export function previousFollowUpText(template, prev) {
   const v = prev.values;
   const lines = [];
   const rowText = (row, cols) => cols.map(c => (row?.[c] || '').trim()).filter(Boolean).join(' · ');
-  if (template.id === 'salon-visit-report') {
+  if (worksheetFamily(template) === 'salon-visit-report') {
     (v.actionPlan || []).forEach((r, i) => { const t = rowText(r, ['priority', 'action', 'person', 'due']); if (t) lines.push(`${i + 1}. ${t}`); });
     if (v.slCommitment) lines.push(`Salon Leader committed to: ${v.slCommitment}`);
     if (v.dlCommitment) lines.push(`DL committed to: ${v.dlCommitment}`);
+    if (v.dlSupport) lines.push(`DL support needed: ${v.dlSupport}`);
   } else {
     (v.commitments || []).forEach((r, i) => { const t = rowText(r, ['action', 'due']); if (t) lines.push(`${i + 1}. ${t}${r.done ? ' (done)' : ''}`); });
+    if (v.slCommitment) lines.push(`Leadership commitment: ${v.slCommitment}`);
     if (v.support) lines.push(`Support asked for: ${v.support}`);
   }
   return lines.length ? `From the ${prev.date} visit:\n${lines.join('\n')}` : '';
@@ -339,7 +598,7 @@ export function worksheetHeadline(t, ws) {
     return [v.stylist || 'No stylist named', occ?.label, (v.summary || '').slice(0, 140)].filter(Boolean).join(' · ');
   }
   const pri = (v.actionPlan || v.commitments || []).map(r => (r.priority || r.action || '').trim()).filter(Boolean);
-  return pri.length ? pri.join('; ') : (v.summary || v.plan || '').slice(0, 160);
+  return pri.length ? pri.join('; ') : (v.summary || v.takeaways || v.plan || '').slice(0, 160);
 }
 
 // Server-side cleanup of one saved worksheet's values: only known fields, only
@@ -352,12 +611,21 @@ export function cleanWorksheetValues(template, values) {
   const src = values && typeof values === 'object' ? values : {};
   worksheetFields(template).forEach(f => {
     const v = src[f.id];
-    if (f.type === 'note' || v == null) return;
+    if (f.type === 'note' || f.type === 'super' || v == null) return;
     if (f.type === 'text' || f.type === 'stylist') { const t = s(v, 300).trim(); if (t) out[f.id] = t; }
     else if (f.type === 'choice') { if (typeof v === 'string' && f.options.some(o => o.id === v)) out[f.id] = v; }
     else if (f.type === 'textarea') { const t = s(v, 5000).trim(); if (t) out[f.id] = t; }
     else if (f.type === 'date') { const t = isoOr(v); if (t) out[f.id] = t; }
     else if (f.type === 'checks') { if (Array.isArray(v)) { const ok = new Set(f.options.map(o => o.id)); const list = [...new Set(v)].filter(x => ok.has(x)); if (list.length) out[f.id] = list; } }
+    else if (f.type === 'checknotes') {
+      const row = {};
+      f.options.forEach(o => {
+        const on = v?.[o.id]?.on === true;
+        const note = s(v?.[o.id]?.note, 1000).trim();
+        if (on || note) row[o.id] = { ...(on ? { on } : {}), ...(note ? { note } : {}) };
+      });
+      if (Object.keys(row).length) out[f.id] = row;
+    }
     else if (f.type === 'daterange') { const from = isoOr(v.from); const to = isoOr(v.to); if (from || to) out[f.id] = { from, to }; }
     else if (f.type === 'grid') {
       if (!Array.isArray(v)) return;
@@ -407,20 +675,27 @@ export function worksheetsContext(worksheets, storeName, dlFor) {
   const list = worksheetList(worksheets).filter(w => !isCombTemplate(getWorksheet(w.template)));
   if (!list.length) return '';
   const cut = (x, n = 300) => (x && x.length > n ? `${x.slice(0, n)}…` : x || '');
-  const lines = [`WORKSHEETS (the Worksheets tab, category "Salon Visit": the "Salon Visit Report" a DL fills out at a salon visit, and "Manager Follow Up" (the Salon Leader Visit Worksheet) with the salon manager's own commitments until the next visit. The Shear Check checklist is also reachable from this tab, but its visits are listed under SHEAR CHECK SALON VISITS. Filled out on the site; picking a store fills in salon/DL/manager, the performance numbers and the goals on file. Each can be emailed to Leadership, the store's DL, and/or the store's manager). ${list.length} saved.`];
+  const lines = [`WORKSHEETS (the Worksheets tab, category "Salon Visit": the "Salon Visit Report" filled out at a salon visit, and "Manager Follow Up" (the Salon Leader Visit Worksheet) with the salon manager's own commitments until the next visit. The Shear Check checklist is also reachable from this tab, but its visits are listed under SHEAR CHECK SALON VISITS. DLs, managers (own store) and leadership can fill them out, with photos in each section; both sheets were replaced with leadership's new versions on 2026-12-31. Filled out on the site; picking a store fills in salon/DL/manager, the performance numbers and the goals on file. Each can be emailed to Leadership, the store's DL, and/or the store's manager). ${list.length} saved.`];
   const seen = new Set();
   list.forEach(w => {
     const t = getWorksheet(w.template);
-    const k = `${w.code}|${w.template}`;
+    const k = `${w.code}|${worksheetFamily(t)}`;
     if (!t || seen.has(k)) return;
     seen.add(k);
     const v = w.values || {};
-    const count = list.filter(x => x.code === w.code && x.template === w.template).length;
+    const count = list.filter(x => x.code === w.code && worksheetFamily(getWorksheet(x.template)) === worksheetFamily(t)).length;
     const parts = [`${storeName(w.code)} (DL ${dlFor(w.code) || 'none'}), latest ${t.title} ${w.date} by ${w.by || '?'} (${count} on file)`];
     const plan = (v.actionPlan || v.commitments || []).map(r => [r.priority, r.action, r.person, r.due && `due ${r.due}`, r.done && 'done'].filter(Boolean).join(' / ')).filter(Boolean);
     if (plan.length) parts.push(`${v.actionPlan ? 'top priorities' : 'top 3 commitments'}: ${plan.join('; ')}`);
-    [['slCommitment', 'salon leader commitment'], ['dlCommitment', 'DL commitment'], ['summary', 'summary'], ['growthSteps', 'business growth steps'], ['plan', 'plan to improve'], ['support', 'support needed from DL'], ['followUp', 'follow-up from previous visit']]
+    [['slCommitment', 'salon leader commitment'], ['dlCommitment', 'DL commitment'], ['summary', 'summary'], ['dlSupport', 'DL support needed'], ['growthSteps', 'business growth steps'], ['growthActions', 'actions this week to grow the business'], ['performanceNotes', 'performance opportunities'], ['leadershipFocus', 'leadership development focus'], ['takeaways', 'biggest takeaways'], ['plan', 'plan to improve'], ['support', 'support needed from DL'], ['followUp', 'follow-up from previous visit']]
       .forEach(([id, label]) => { if (v[id]) parts.push(`${label}: ${cut(v[id])}`); });
+    const walk = Object.entries((!Array.isArray(v.walkAreas) && v.walkAreas) || {}).filter(([, x]) => x?.note).map(([id, x]) => `${id}: ${x.note}`);
+    if (walk.length) parts.push(`walk-through comments: ${cut(walk.join('; '))}`);
+    const sup = SUPER_BEHAVIORS.filter(b => v[`super${b.letter}`]).map(b => `${b.letter}: ${v[`super${b.letter}`]}`);
+    if (sup.length) parts.push(`SUPER behavior focus: ${cut(sup.join('; '))}`);
+    if (v.shearDate) parts.push(`Shear Check completed ${v.shearDate}`);
+    const pics = worksheetPhotoPaths(w).length;
+    if (pics) parts.push(`${pics} photo(s) attached (you can't see the pictures, only that they exist)`);
     if (v.nextVisit) parts.push(`next visit ${v.nextVisit}`);
     const sent = Object.entries(w.emails || {}).map(([to, e]) => (to === 'exec' ? 'Leadership' : e.to)).filter(Boolean);
     parts.push(sent.length ? `emailed to ${sent.join(', ')}` : 'not emailed yet');

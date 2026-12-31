@@ -13,7 +13,7 @@ import {
   loadScoped, loadScopedByPrefix, saveScoped, rosterList, rosterUpload, rosterResetPin, rosterSetPin, rosterUpdate, rosterLoginCounts,
   pointsBalance, pointsAllBalances, pointsTransactions, pointsDeleteTransaction, finalizeGoals,
   pointsRedeem, pointsListRewards, pointsSaveReward, pointsDeleteReward, pointsMarkFulfilled,
-  leaseUploadUrl, leaseViewUrl, leaseDeleteFile, scanLeaseDates, storeRank, lpLoad, lpSave, emailSalonCheck, emailWorksheet, changeSalonCheckQuestion, salonCheckPhotoUploadUrl, salonCheckPhotoUrls, salonCheckPhotoDelete, myNumbers, teamNumbers, payRatesLoad, payRatesUpload, couponStats,
+  leaseUploadUrl, leaseViewUrl, leaseDeleteFile, scanLeaseDates, storeRank, lpLoad, lpSave, emailSalonCheck, emailWorksheet, changeSalonCheckQuestion, salonCheckPhotoDelete, myNumbers, teamNumbers, payRatesLoad, payRatesUpload, couponStats,
 } from './auth';
 import { SALON_CHECK_MAX_PHOTOS, activeChecklist, checklistItems, visitChecklist, scoreSalonCheck, salonCheckList, salonCheckPhotoPaths } from './salonCheck';
 import { LP_RULES, parseLpSalesFile, parseLpAttendanceFile, parseLpRegisterFile, mergeLpDays, lpMonthPayload, analyzeLp, lpDefaultRange } from './lossPrevention';
@@ -23,6 +23,7 @@ import { ORDER_RULES, analyzeOrders, classifyOrderItem, isToolItem, NOT_SOLD_DAY
 import { LEADER_ROSTER_SECTIONS as REAL_LEADER_ROSTER_SECTIONS, DIRECT_REPORTS, getLeaderForStoreCode as realGetLeaderForStoreCode } from './leaderRoster';
 import { isPresenting, initPresenterMode, setPresenterMode, presenterView, fakeLeaderSections, fakePersonName, initViewAsDl, setViewAsDl, isWriteBlocked, PRESENTER_BLOCKED_ERROR } from './presenter';
 import { filterPayload, filterDailyHistory } from './scopeFilter';
+import { scUploadPhoto, useScPhotoUrls, ScPhotoStrip } from './photos';
 import { getCodeForStoreName, STORE_CODE_TO_NAME, pickerStores } from './storeDirectory';
 import { LEASE_STORE_CODE_TO_NAME, LEASE_INACTIVE_CODES, leaseStoreName, matchStoreCodeFromPath, extractTermDatesFromFilename } from './leaseStoreDirectory';
 import { exportReviewsToPDF, exportPinListToPDF } from './reviewExport';
@@ -1649,8 +1650,10 @@ const SITE_TIPS = [
   { icon: '🗓️', title: 'Goals by the month', body: 'Every tab compares sales with the full monthly goal, so a week into the month "vs Goal" shows progress toward the whole month.', roles: LEADERS },
   { icon: '✂️', title: 'Shear Check', body: 'Use Shear Check during a salon visit: pick the store, answer each item Yes / No / N/A, add notes, and email it to that store’s DL. Scores are tracked over time.', roles: ['owner', 'district_leader'] },
   { icon: '📷', title: 'Shear Check photos', body: 'Tap Add photos on any Shear Check section to attach pictures from your phone or computer. They go out with the email to the DL and stay with the visit in Past Visits.', roles: ['owner', 'district_leader'] },
+  { icon: '✂️', title: 'Shear Check results', body: 'The Shear Check tab shows your store’s results from each visit: the score, every answer, your District Leader’s notes, the photos and what to follow up on.', roles: ['manager'] },
+  { icon: '📷', title: 'Photos on worksheets', body: 'Tap Add photos on any section of the Salon Visit Report, Manager Follow Up or a Comb Form to attach pictures from your phone or computer. They go out with the email and stay with the saved worksheet.', roles: ['owner', 'district_leader', 'manager'] },
   { icon: '📝', title: 'Worksheets', body: 'The Worksheets tab has the Shear Check, the Salon Visit Report and Manager Follow Up to fill out on the site. You can also start any of them from a store’s snapshot on the Overview tab. Pick the store and it fills in the DL, salon leader, numbers and goals; then email it to Leadership, the DL or the manager.', roles: ['owner', 'district_leader'] },
-  { icon: '📝', title: 'Worksheets', body: 'The Worksheets tab has the Salon Visit Report, Manager Follow Up and Comb Forms to fill out on the site. Pick your store and it fills in the numbers; Submit emails it to Leadership and your DL. Reports your DL filled out for your store are under Saved.', roles: ['manager'] },
+  { icon: '📝', title: 'Worksheets', body: 'The Worksheets tab has the Salon Visit Report, Manager Follow Up and Comb Forms to fill out on the site. Pick your store and it fills in the numbers; Submit emails it to Leadership and your DL. Your store’s Shear Check results are there too. Reports your DL filled out for your store are under Saved.', roles: ['manager'] },
   { icon: '✂️', title: 'Change the Shear Check', body: 'Use Add question or Delete question in any Shear Check section to change the checklist for every future visit. Saved reports keep the questions and score they were filled out with.', roles: ['owner'] },
   { icon: '⭐', title: 'Focus Stylist', body: 'Tap FOCUS next to a stylist on the Overview tab to pick them for the month, then track their TSTH and cuts-per-hour goals on the Focus Stylist tab. They get a FOCUS STYLIST tag next to their name.', roles: ['owner', 'district_leader'] },
   { icon: '🎁', title: 'Gift Cards', body: 'The Gift Cards tab shows gift card sales and progress toward the gift card goal for your stores. Tap a store to see who sold them.', roles: ['owner', 'district_leader'] },
@@ -4171,8 +4174,8 @@ function StoreSnapshot({ onStartVisit = null, s, start, end, ly, history, weekly
         <div className="snap-visit">
           <span className="snap-visit-label">Start a visit for {s.name}:</span>
           <button type="button" className="snap-visit-btn" onClick={() => onStartVisit('shear-check', code)}>✂️ Shear Check</button>
-          <button type="button" className="snap-visit-btn" onClick={() => onStartVisit('salon-visit-report', code)}>📝 Salon Visit Report</button>
-          <button type="button" className="snap-visit-btn" onClick={() => onStartVisit('salon-leader-worksheet', code)}>📝 Manager Follow Up</button>
+          <button type="button" className="snap-visit-btn" onClick={() => onStartVisit('salon-visit-report-v2', code)}>📝 Salon Visit Report</button>
+          <button type="button" className="snap-visit-btn" onClick={() => onStartVisit('salon-leader-worksheet-v2', code)}>📝 Manager Follow Up</button>
         </div>
       )}
 
@@ -6710,7 +6713,8 @@ function GoalsTab({ report, goals, onSaveGoal, onApplySalesGoals, milestoneGoals
 // No / N/A with notes, save, and email it to that store's DL. Visits live in
 // `salon_checks` ({ [code]: { [visitId]: visit } }) through saveScoped; the
 // server re-checks and re-scores every save (api/_salon-check.js). Items and
-// score math: src/salonCheck.js. Owner + District Leaders only.
+// score math: src/salonCheck.js. Owner + District Leaders fill it out;
+// managers see their own store's results.
 const SC_DRAFT_KEY = 'shearCheckDraft';
 const scLocalToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const scNewId = () => `v${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -6747,84 +6751,50 @@ const scLoadDraft = () => { try { const d = JSON.parse(window.localStorage.getIt
 const scSaveDraft = f => { try { window.localStorage.setItem(SC_DRAFT_KEY, JSON.stringify(f)); } catch { /* storage off: the draft just isn't kept */ } };
 const scClearDraft = () => { try { window.localStorage.removeItem(SC_DRAFT_KEY); } catch { /* ignore */ } };
 
-// Phone photos run 3–10MB, so each is shrunk in the browser first. Everything
-// stored is a JPEG. Throws if the browser can't read the file (HEIC on a
-// computer, for one).
-const SC_PHOTO_MAX_SIDE = 1600;
-async function scShrinkPhoto(file) {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise((resolve, reject) => {
-      const i = new Image();
-      i.onload = () => resolve(i);
-      i.onerror = () => reject(new Error(`${file.name} couldn't be read. Try a JPG or PNG.`));
-      i.src = url;
-    });
-    const scale = Math.min(1, SC_PHOTO_MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(img.naturalWidth * scale);
-    canvas.height = Math.round(img.naturalHeight * scale);
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.8));
-    if (!blob) throw new Error(`${file.name} couldn't be read. Try a JPG or PNG.`);
-    return blob;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-async function scUploadPhoto(token, code, file) {
-  const blob = await scShrinkPhoto(file);
-  const r = await salonCheckPhotoUploadUrl(token, code);
-  if (!r.ok) throw new Error(r.error || 'Could not get an upload link.');
-  const { error } = await supabase.storage.from('salon-check-photos').uploadToSignedUrl(r.path, r.uploadToken, blob, { contentType: 'image/jpeg' });
-  if (error) throw new Error(error.message);
-  return { path: r.path, preview: URL.createObjectURL(blob) };
-}
-// Signed links for private photos. `paths` must be memoized. A path that
-// can't be loaded gets '', so it isn't asked for again.
-function useScPhotoUrls(token, code, paths, enabled) {
-  const [urls, setUrls] = useState({});
-  useEffect(() => {
-    const missing = enabled && code ? paths.filter(p => urls[p] === undefined) : [];
-    if (!missing.length) return undefined;
-    let live = true;
-    salonCheckPhotoUrls(token, code, missing).then(r => {
-      if (live) setUrls(prev => ({ ...Object.fromEntries(missing.map(p => [p, r.urls?.[p] || ''])), ...prev }));
-    });
-    return () => { live = false; };
-  }, [token, code, paths, enabled, urls]);
-  return [urls, setUrls];
-}
-function ScPhotoStrip({ paths, urls, onRemove }) {
-  if (!paths.length) return null;
-  return (
-    <div className="sc-photos">
-      {paths.map(p => (
-        <span key={p} className="sc-photo">
-          {urls[p]
-            ? <a href={urls[p]} target="_blank" rel="noopener noreferrer"><img src={urls[p]} alt="" /></a>
-            : <span className="sc-photo sc-photo-wait">{urls[p] === '' ? 'Not available' : 'Loading…'}</span>}
-          {onRemove && <button type="button" className="sc-photo-x" aria-label="Remove photo" onClick={() => onRemove(p)}>✕</button>}
-        </span>
-      ))}
-    </div>
-  );
-}
-
 // startCode: a store picked from the Overview snapshot's "Shear Check" button.
+// canFill: false for managers (user, 2026-12-31): their own store's full
+// results (answers, notes, photos), with nothing to fill out, send or delete.
 // embedded: shown inside the Worksheets tab rather than as its own tab.
 // The tab (2026-12-17, user): a big "Start a new Shear Check" button at the
 // top opens the form; the rest of the tab is the summary (ShearCheckSummaryView:
 // "No" answers in buckets + shout-outs), with the Scoreboard and Past Visits
 // one tap away. Embedded in Worksheets it still opens straight on the form.
-function ShearCheckTab({ stores, salonChecks, questions, managers, onSave, onEmail, onDelete, onChangeQuestion, canEditQuestions, canPhotos, token, notify, isOwner, userName, startCode = null, embedded = false }) {
-  const [view, setView] = useState(embedded || startCode || scLoadDraft()?.code ? 'new' : 'summary'); // 'summary' | 'new' | 'scores' | 'visits'
+function ShearCheckTab({ stores, salonChecks, questions, managers, onSave, onEmail, onDelete, onChangeQuestion, canEditQuestions, canPhotos, token, notify, isOwner, userName, startCode = null, embedded = false, canFill = true }) {
+  const [view, setView] = useState(!canFill ? 'visits' : embedded || startCode || scLoadDraft()?.code ? 'new' : 'summary'); // 'summary' | 'new' | 'scores' | 'visits'
   const visits = useMemo(() => salonCheckList(salonChecks), [salonChecks]);
   const sections = useMemo(() => activeChecklist(questions), [questions]);
   const draft = view !== 'new' ? scLoadDraft() : null;
+  if (!canFill) {
+    const avg = scAvg(visits);
+    return (
+      <div className={embedded ? 'sc-embedded' : 'tab-content'}>
+        <div className="sc-head">
+          <div>
+            <p className="lease-card-title sc-title">✂️ Shear Check Results</p>
+            <p className="section-hint sc-sub">Your store's Shear Checks, filled out by your District Leader. Tap a visit to see every answer, note and photo. Score = Yes ÷ (Yes + No).</p>
+          </div>
+          {visits.length > 0 && (
+            <div className="view-toggle">
+              <button type="button" className={`view-toggle-btn ${view === 'visits' ? 'active' : ''}`} onClick={() => setView('visits')}>Visits ({visits.length})</button>
+              <button type="button" className={`view-toggle-btn ${view === 'summary' ? 'active' : ''}`} onClick={() => setView('summary')}>Summary</button>
+            </div>
+          )}
+        </div>
+        {!visits.length && <div className="empty-state"><p className="empty-title">No visits yet</p><p>Your store's results show here after its first Shear Check.</p></div>}
+        {visits.length > 0 && view === 'visits' && (
+          <>
+            <div className="sc-company">
+              <span className="sc-footer-label">Average</span>
+              <span className={`sc-footer-pct ${scClass(avg)}`}>{scPct(avg)}</span>
+              <span className="sc-footer-counts">{visits.length} visit{visits.length === 1 ? '' : 's'}</span>
+            </div>
+            <ShearCheckVisits readOnly stores={stores} visits={visits} canPhotos={canPhotos} token={token} />
+          </>
+        )}
+        {visits.length > 0 && view === 'summary' && <ShearCheckSummaryView readOnly visits={visits} stores={stores} dlFor={scDlName} />}
+      </div>
+    );
+  }
   return (
     <div className={embedded ? 'sc-embedded' : 'tab-content'}>
       <div className="sc-head">
@@ -7086,46 +7056,6 @@ function ShearCheckForm({ startCode, stores, visits, sections, managers, onSave,
   );
 }
 
-// Managers' Shear Check: just their store's visit scores (scopeFilter strips
-// everything else). Nothing to fill in or change.
-function ShearCheckManagerView({ salonChecks }) {
-  // Already only their own store(s): the server (and View as Manager) filter it.
-  const visits = salonCheckList(salonChecks);
-  const multi = new Set(visits.map(v => v.code)).size > 1;
-  const avg = scAvg(visits);
-  return (
-    <div className="tab-content">
-      <p className="section-hint">Shear Check scores from your District Leader's visits to your store. Colors: 90%+ green, 75–89% gold, under 75% red.</p>
-      {!visits.length ? (
-        <div className="empty-state"><p className="empty-title">No visits yet</p><p>Your store's score shows here after its first Shear Check.</p></div>
-      ) : (
-        <>
-          <div className="sc-company">
-            <span className="sc-footer-label">Average</span>
-            <span className={`sc-footer-pct ${scClass(avg)}`}>{scPct(avg)}</span>
-            <span className="sc-footer-counts">{visits.length} visit{visits.length === 1 ? '' : 's'}</span>
-          </div>
-          <div className="ledger-scroll">
-            <table className="ledger-table sc-table">
-              <thead><tr><th className="ledger-name-col">Date</th>{multi && <th className="ledger-text-col">Store</th>}<th>Score</th><th className="ledger-text-col">Visited by</th></tr></thead>
-              <tbody>
-                {visits.map(v => (
-                  <tr key={`${v.code}-${v.id}`}>
-                    <td className="ledger-name-col">{v.date ? fmtDateLong(v.date) : '—'}</td>
-                    {multi && <td className="ledger-text-col">{STORE_CODE_TO_NAME[v.code] || v.code}</td>}
-                    <td><span className={`sc-score-chip ${scClass(v.score)}`}>{scPct(v.score)}</span></td>
-                    <td className="ledger-text-col">{v.by || '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
 const scDlKicker = role => (role === 'Unassigned' ? 'No DL' : role === 'Area Supervisors' ? 'Area Supervisor' : 'DL');
 const scDlName = code => getLeaderForStoreCode(code)?.leaderName || 'Unassigned';
 
@@ -7197,9 +7127,9 @@ function scSentText(v) {
   if (v.emails?.manager) names.push(v.emails.manager.to);
   return names.length ? ` · sent to ${names.join(', ')}` : '';
 }
-function ShearCheckVisits({ stores, visits, onEmail, onDelete, isOwner, canPhotos, token }) {
+function ShearCheckVisits({ stores, visits, onEmail, onDelete, isOwner, canPhotos, token, readOnly = false }) {
   const [code, setCode] = useState('');
-  const [open, setOpen] = useState(null);
+  const [open, setOpen] = useState(readOnly ? visits[0]?.id || null : null); // managers land on their latest visit
   const [sending, setSending] = useState(null);
   const groups = useMemo(() => groupStoresByLeader(stores), [stores]);
   const list = visits.filter(v => !code || (code.startsWith('dl:') ? scDlName(v.code) === code.slice(3) : v.code === code));
@@ -7209,11 +7139,11 @@ function ShearCheckVisits({ stores, visits, onEmail, onDelete, isOwner, canPhoto
   const [photoUrls] = useScPhotoUrls(token, openVisit?.code, openPhotos, canPhotos);
   return (
     <div className="sc-visits">
-      <select className="text-input sc-range" value={code} onChange={e => setCode(e.target.value)}>
+      {(!readOnly || stores.length > 1) && <select className="text-input sc-range" value={code} onChange={e => setCode(e.target.value)}>
         <option value="">All DLs and stores</option>
         {groups.length > 1 && <optgroup label="A DL's stores">{groups.map(g => <option key={g.leaderName} value={`dl:${g.leaderName}`}>{g.leaderName}: all stores</option>)}</optgroup>}
         {groups.map(g => <optgroup key={g.leaderName} label={g.leaderName}>{g.stores.map(s => <option key={s.code} value={s.code}>{s.name}</option>)}</optgroup>)}
-      </select>
+      </select>}
       {!list.length && <p className="empty-note">No salon checks saved yet.</p>}
       {list.map(v => {
         const leader = getLeaderForStoreCode(v.code);
@@ -7248,7 +7178,7 @@ function ShearCheckVisits({ stores, visits, onEmail, onDelete, isOwner, canPhoto
                 ))}
                 {v.shoutouts && <div className="sc-last-follow sc-shout-line"><strong>🎉 Shout-outs:</strong> {v.shoutouts}</div>}
                 {v.followUp && <div className="sc-last-follow"><strong>Follow up for next visit:</strong> {v.followUp}</div>}
-                <div className="sc-send sc-send--visit">
+                {!readOnly && <div className="sc-send sc-send--visit">
                   <p className="sc-send-title">Send this report</p>
                   <div className="sc-send-btns">
                     {SC_SEND.map(b => {
@@ -7262,9 +7192,9 @@ function ShearCheckVisits({ stores, visits, onEmail, onDelete, isOwner, canPhoto
                       );
                     })}
                   </div>
-                </div>
+                </div>}
                 <div className="sc-footer-btns">
-                  {isOwner && <button type="button" className="link-btn sc-delete" onClick={() => { if (window.confirm(`Delete the ${fmtDateLong(v.date)} salon check for ${STORE_CODE_TO_NAME[v.code] || v.code}? This can't be undone.`)) onDelete(v.code, v.id); }}>Delete</button>}
+                  {isOwner && !readOnly && <button type="button" className="link-btn sc-delete" onClick={() => { if (window.confirm(`Delete the ${fmtDateLong(v.date)} salon check for ${STORE_CODE_TO_NAME[v.code] || v.code}? This can't be undone.`)) onDelete(v.code, v.id); }}>Delete</button>}
                 </div>
               </div>
             )}
@@ -9977,8 +9907,8 @@ function buildAIContext(report, fallbackEmployeesByStore, history, weeklyHistory
     lines.push('');
   }
 
-  // Shear Check salon visits (owner + DLs; a DL's salonChecks is already
-  // scoped to their stores by the server).
+  // Shear Check salon visits (owner, DLs, and managers for their own store;
+  // already scoped by the server).
   const scVisits = salonCheckList(salonChecks);
   if (scVisits.length) {
     const pctStr = x => (x == null ? 'n/a' : `${Math.round(x * 100)}%`);
@@ -9994,7 +9924,7 @@ function buildAIContext(report, fallbackEmployeesByStore, history, weeklyHistory
     lines.push('');
   }
 
-  // Worksheets tab (owner + DLs; a DL's copy is already scoped by the server).
+  // Worksheets tab (owner, DLs, managers; a DL's or manager's copy is already scoped by the server).
   const wsText = worksheetsContext(worksheets, code => STORE_CODE_TO_NAME[code] || `Store ${code}`, code => getLeaderForStoreCode(code)?.leaderName);
   if (wsText) lines.push(wsText);
 
@@ -12874,6 +12804,7 @@ export default function App() {
     } else {
       const info = worksheetDraftInfo(kind);
       const keepOld = info?.hasProgress && info.code !== code && !window.confirm(`You have an unfinished ${getWorksheet(kind)?.title} for ${STORE_CODE_TO_NAME[info.code] || info.code}.\n\nOK = clear it and start one for ${name}.\nCancel = go back to the unfinished one.`);
+      if (!keepOld && info && info.code !== code) info.photos.forEach(p => salonCheckPhotoDelete(currentUser.token, info.code, p));
       setVisitStart({ tab: 'Worksheets', template: kind, code: keepOld ? null : code });
       setTab('Worksheets');
     }
@@ -12884,10 +12815,11 @@ export default function App() {
   const startComb = useCallback((templateId, row) => {
     const info = worksheetDraftInfo(templateId);
     if (info?.hasProgress && !window.confirm(`You have an unfinished ${getWorksheet(templateId)?.title} in this browser.\n\nOK = start a new one for ${row.name} (the unfinished one is cleared).\nCancel = stay here.`)) return;
+    if (info) info.photos.forEach(p => salonCheckPhotoDelete(currentUser.token, info.code, p));
     setVisitStart({ tab: 'Comb Coaching', template: templateId, code: row.code || '', stylist: row.name });
     setTab('Comb Coaching');
     window.scrollTo(0, 0);
-  }, []);
+  }, [currentUser]);
   // Take someone off (or put back on) the 60 Day list. Owner only (kv-save
   // lets only the owner write this key); typed-name confirm is in SixtyDayTab.
   const saveSixtyRemoved = useCallback(async (next, okMsg) => {
@@ -14187,12 +14119,12 @@ export default function App() {
   const canFocus = u.role === 'owner' || u.role === 'district_leader';
   // Shear Check: same roles as Focus Stylist.
   const canSalonCheck = canFocus;
-  // Managers can look at both tabs (read-only; Shear Check = their store's
-  // scores only, already stripped by scopeFilter). User, 2026-11-16.
+  // Managers can look at both tabs, read-only. Shear Check: their own store's
+  // full results since 2026-12-31 (user; it was scores only), but only DLs
+  // and leadership fill one out.
   const canSeeFocus = canFocus || u.role === 'manager';
   const canSeeSalonScores = canSalonCheck || u.role === 'manager';
   // Worksheets: managers fill out and read their own store's (user, 2026-12-28).
-  // Not the Shear Check sheet, which stays scores-only for them.
   const canWorksheets = canSalonCheck || u.role === 'manager';
   // The DL tab (every DL group side by side) is owner-only (user, 2026-11-10).
   // Focus Stores is leadership-only (owner role), like Leases.
@@ -14341,7 +14273,9 @@ export default function App() {
           <FocusStylistTab focusStylists={d.focusStylists} history={d.history} weeklyHistory={d.weeklyHistory} onSaveFocus={handleSaveFocus} isOwner={u.role === 'owner'} readOnly={!canFocus} />
         )}
         {tab === 'Shear Check' && !canSalonCheck && canSeeSalonScores && (
-          <ShearCheckManagerView salonChecks={d.salonChecks} />
+          <ShearCheckTab canFill={false}
+            stores={pickerStores(d.report, d.fallbackEmployeesByStore).sort((a, b) => a.name.localeCompare(b.name))}
+            salonChecks={d.salonChecks} canPhotos={!presenting} token={currentUser.token} />
         )}
         {tab === 'Shear Check' && canSalonCheck && (
           <ShearCheckTab startCode={visitStart?.tab === 'Shear Check' ? visitStart.code : null}
@@ -14360,8 +14294,9 @@ export default function App() {
             onSave={handleSaveWorksheet} onEmail={handleEmailWorksheet} onDelete={handleDeleteWorksheet}
             notify={showToast} isOwner={u.role === 'owner'} userName={u.name}
             start={visitStart?.tab === 'Worksheets' ? visitStart : null}
-            renderShearCheck={!canSalonCheck ? null : () => (
-              <ShearCheckTab embedded
+            salonChecks={d.salonChecks} canPhotos={!presenting} token={currentUser.token} shearResultsOnly={!canSalonCheck}
+            renderShearCheck={() => (
+              <ShearCheckTab embedded canFill={canSalonCheck}
                 stores={pickerStores(d.report, d.fallbackEmployeesByStore).sort((a, b) => a.name.localeCompare(b.name))}
                 salonChecks={d.salonChecks} questions={salonQuestions} managers={d.managers}
                 onSave={handleSaveSalonCheck} onEmail={handleEmailSalonCheck} onDelete={handleDeleteSalonCheck}
@@ -14377,6 +14312,7 @@ export default function App() {
             reviews={d.reviews?.reviews || null} goalForRange={goalForRange}
             onSave={handleSaveWorksheet} onEmail={handleEmailWorksheet} onDelete={handleDeleteWorksheet}
             notify={showToast} isOwner={u.role === 'owner'} userName={u.name}
+            canPhotos={!presenting} token={currentUser.token}
             sixtyKeys={sixtyKeys} goldCombList={goldCombList}
             start={visitStart?.tab === 'Comb Coaching' ? visitStart : null} onStartUsed={() => setVisitStart(null)} />
         )}

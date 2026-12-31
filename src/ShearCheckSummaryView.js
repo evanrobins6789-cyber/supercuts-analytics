@@ -127,7 +127,8 @@ function GoodBucketBody({ bucket: b, dlFor }) {
   );
 }
 
-export default function ShearCheckSummaryView({ visits, stores = [], dlFor = scStoreDl }) {
+// readOnly: a manager looking at their own store (no DL cards, nothing to start).
+export default function ShearCheckSummaryView({ visits, stores = [], dlFor = scStoreDl, readOnly = false }) {
   const [range, setRange] = useState('90');
   const [dl, setDl] = useState('');
   const [openBucket, setOpenBucket] = useState(null); // 'bad:clean' | 'good:clean' | …
@@ -147,7 +148,7 @@ export default function ShearCheckSummaryView({ visits, stores = [], dlFor = scS
           {RANGES.map(r => <option key={r.key} value={r.key}>{r.label}</option>)}
         </select>
       </div>
-      {dls.length > 0 && (
+      {!readOnly && dls.length > 0 && (
         <section className="scs-dls" aria-label="By District Leader">
           <div className="scs-dls-head">
             <p className="scs-dls-title">By District Leader</p>
@@ -173,7 +174,7 @@ export default function ShearCheckSummaryView({ visits, stores = [], dlFor = scS
       )}
       {dl && <p className="scs-showing">Showing <b>{dl}</b>'s stores only. <button type="button" className="link-btn" onClick={() => setDl('')}>Show every DL</button></p>}
       {!shown.length ? (
-        <div className="empty-state"><p className="empty-title">No Shear Checks in these dates</p><p>Pick a longer range{dl ? ', another DL' : ''}, or start one with the button above.</p></div>
+        <div className="empty-state"><p className="empty-title">No Shear Checks in these dates</p><p>{readOnly ? 'Pick a longer range.' : `Pick a longer range${dl ? ', another DL' : ''}, or start one with the button above.`}</p></div>
       ) : (
         <>
           <div className="comb-kpis">

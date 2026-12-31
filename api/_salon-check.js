@@ -22,6 +22,8 @@ import { createServiceClient, requireSession } from '../src/serverAuth.js';
 import { getLeaderForStoreCode } from '../src/leaderRoster.js';
 import { STORE_CODE_TO_NAME } from '../src/storeDirectory.js';
 import { SALON_CHECK_ANSWERS, SALON_CHECK_MAX_PHOTOS, activeChecklist, checklistItems, salonCheckPhotoPaths, scoreSalonCheck, visitChecklist } from '../src/salonCheck.js';
+import { WORKSHEET_ROLES } from '../src/scopeFilter.js';
+import { worksheetPhotoPaths } from '../src/worksheets.js';
 import { BRAND, FONT, escapeHtml } from './leaderboard-email.js';
 
 const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -33,7 +35,7 @@ const PHOTO_VIEW_SECONDS = 60 * 60;
 // photos stay on the site for good; only old emails stop showing them.
 const PHOTO_EMAIL_SECONDS = 60 * 60 * 24 * 365;
 const STORE_CODE = /^[A-Za-z0-9_-]{1,20}$/;
-const isPhotoPath = (code, p) => typeof p === 'string' && p.startsWith(`${code}/`) && /^[a-z0-9]{8,40}\.jpg$/.test(p.slice(code.length + 1));
+export const isPhotoPath = (code, p) => typeof p === 'string' && p.startsWith(`${code}/`) && /^[a-z0-9]{8,40}\.jpg$/.test(p.slice(code.length + 1));
 let photoBucketEnsured = false;
 
 async function ensurePhotoBucket(supabase) {
@@ -270,7 +272,40 @@ export async function handleSalonCheckQuestion(req, res) {
   }
 }
 
-// Section photos. Body: { op: 'upload', code } for a one-time upload URL,
+// Year-long links for an email: { path: url }.
+export async function signPhotosForEmail(supabase, paths) {
+  if (!paths.length) return {};
+  const { data: signed, error } = await supabase.storage.from(PHOTO_BUCKET).createSignedUrls(paths, PHOTO_EMAIL_SECONDS);
+  if (error) throw new Error(error.message);
+  return Object.fromEntries((signed || []).filter(d => d.signedUrl).map(d => [d.path, d.signedUrl]));
+}
+
+// Which of a store's photos a saved Shear Check or worksheet still uses.
+async function photosInUse(supabase, code) {
+  const { data, error } = await supabase.from('weekly_report').select('report_id,payload').in('report_id', ['salon_checks', 'worksheets']);
+  if (error) throw new Error(error.message);
+  const used = new Set();
+  (data || []).forEach(row => Object.values(row.payload?.[code] || {}).filter(Boolean)
+    .forEach(v => (row.report_id === 'worksheets' ? worksheetPhotoPaths(v) : salonCheckPhotoPaths(v)).forEach(p => used.add(p))));
+  return used;
+}
+
+// After worksheets are saved or deleted: photos taken off them go too, unless
+// another saved report uses them. Best effort, like removeDeletedVisitPhotos.
+export async function removeDroppedWorksheetPhotos(supabase, before, patch) {
+  try {
+    for (const [code, list] of Object.entries(patch)) {
+      const had = Object.keys(list || {}).flatMap(id => worksheetPhotoPaths(before?.[code]?.[id]));
+      if (!had.length) continue;
+      const used = await photosInUse(supabase, code);
+      const gone = had.filter(p => isPhotoPath(code, p) && !used.has(p));
+      if (gone.length) await supabase.storage.from(PHOTO_BUCKET).remove(gone);
+    }
+  } catch { /* a leftover file harms nothing */ }
+}
+
+// Section photos (Shear Check and Worksheets; managers too, for their own
+// store, since they fill out worksheets and see their Shear Checks). Body: { op: 'upload', code } for a one-time upload URL,
 // { op: 'view', code, paths } for signed read links, or { op: 'delete', code,
 // path } to take a photo off an unsaved visit. A photo on a saved visit can't
 // be removed this way, so a saved report never changes.
@@ -290,8 +325,8 @@ export async function handleSalonCheckPhoto(req, res) {
     res.status(400).json({ error: 'Pick a salon first.' });
     return;
   }
-  if (employee.role !== 'owner' && !(employee.role === 'district_leader' && (employee.store_codes || []).includes(code))) {
-    res.status(403).json({ error: 'You can only use salon check photos for your own stores.' });
+  if (employee.role !== 'owner' && !(WORKSHEET_ROLES.has(employee.role) && (employee.store_codes || []).includes(code))) {
+    res.status(403).json({ error: 'You can only use photos for your own stores.' });
     return;
   }
   try {
@@ -319,9 +354,7 @@ export async function handleSalonCheckPhoto(req, res) {
         res.status(400).json({ error: 'Bad photo path.' });
         return;
       }
-      const { data: row, error: loadError } = await supabase.from('weekly_report').select('payload').eq('report_id', 'salon_checks').maybeSingle();
-      if (loadError) throw new Error(loadError.message);
-      if (Object.values(row?.payload?.[code] || {}).some(v => salonCheckPhotoPaths(v).includes(path))) {
+      if ((await photosInUse(supabase, code)).has(path)) {
         res.status(400).json({ error: 'That photo is part of a saved report.' });
         return;
       }
@@ -443,13 +476,7 @@ export async function handleSalonCheckEmail(req, res) {
     const proto = (req.headers['x-forwarded-proto'] || 'https').split(',')[0];
     const siteUrl = req.headers.host ? `${proto}://${req.headers.host}` : null;
     const storeName = STORE_CODE_TO_NAME[code] || `Store ${code}`;
-    const photoPaths = salonCheckPhotoPaths(visit);
-    let photoUrls = {};
-    if (photoPaths.length) {
-      const { data: signed, error: signError } = await supabase.storage.from(PHOTO_BUCKET).createSignedUrls(photoPaths, PHOTO_EMAIL_SECONDS);
-      if (signError) throw new Error(signError.message);
-      photoUrls = Object.fromEntries((signed || []).filter(d => d.signedUrl).map(d => [d.path, d.signedUrl]));
-    }
+    const photoUrls = await signPhotosForEmail(supabase, salonCheckPhotoPaths(visit));
     const email = buildSalonCheckEmail({ visit, storeName, siteUrl, photoUrls });
     const sent = await sendStoreEmail(supabase, { to, code, email });
     if (sent.error) {

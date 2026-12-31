@@ -24,7 +24,8 @@ export const FOCUS_ROLES = new Set(['owner', 'district_leader']);
 
 // Shear Check visits (salon checklist tab): { [storeCode]: { [visitId]: visit } }.
 // Same roles as Focus Stylist: a DL saves and sees their own stores' visits,
-// the owner sees all of them. Only the owner can delete a visit.
+// the owner sees all of them. Only the owner can delete a visit. Managers can
+// read their own store's visits (filterPayload below) but not save one.
 export const SALON_CHECK_ROLES = FOCUS_ROLES;
 
 // Worksheets tab: managers too, for their own store (user, 2026-12-28).
@@ -103,17 +104,6 @@ function focusTagsOnly(payload, allowed) {
   return out;
 }
 
-function salonScoresOnly(payload, allowed) {
-  const out = {};
-  Object.entries(filterCodeKeyedObject(payload, allowed) || {}).forEach(([code, visits]) => {
-    out[code] = {};
-    Object.entries(visits || {}).forEach(([id, v]) => {
-      if (v) out[code][id] = { id: v.id || id, code, date: v.date, score: v.score ?? null, by: v.by || null, savedAt: v.savedAt || null };
-    });
-  });
-  return out;
-}
-
 export function filterPayload(key, payload, employee) {
   if (employee.role === 'owner') return payload;
   const allowed = new Set(employee.store_codes || []);
@@ -136,10 +126,9 @@ export function filterPayload(key, payload, employee) {
   // user 2026-11-16); employees only get the tag.
   if (key === 'focus_stylists') return employee.role === 'district_leader' || employee.role === 'manager' ? filterCodeKeyedObject(payload, allowed) : focusTagsOnly(payload, allowed);
   if (key === 'salon_checks') {
-    if (employee.role === 'district_leader') return filterCodeKeyedObject(payload, allowed);
-    // Managers: only the score of each visit to their own store (date, score,
-    // who visited). Answers, notes and follow-ups stay with DLs/leadership.
-    if (employee.role === 'manager') return salonScoresOnly(payload, allowed);
+    // Managers get their own store's full results, read-only (user, 2026-12-31;
+    // before that only the scores). Saving stays with SALON_CHECK_ROLES.
+    if (employee.role === 'district_leader' || employee.role === 'manager') return filterCodeKeyedObject(payload, allowed);
     return {};
   }
   // Worksheets tab: DLs and managers get their own stores' worksheets;

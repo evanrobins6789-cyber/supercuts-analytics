@@ -12,7 +12,7 @@ import crypto from 'crypto';
 import { createServiceClient, requireSession } from '../src/serverAuth.js';
 import { filterPayload, isOwnerOnlyGoalField, FOCUS_ROLES, SALON_CHECK_ROLES, WORKSHEET_ROLES } from '../src/scopeFilter.js';
 import { handleFinalizeGoals } from './_finalize-goals.js';
-import { handleSalonCheckEmail, handleSalonCheckPhoto, handleSalonCheckQuestion, cleanSalonCheckPatch, removeDeletedVisitPhotos } from './_salon-check.js';
+import { handleSalonCheckEmail, handleSalonCheckPhoto, handleSalonCheckQuestion, cleanSalonCheckPatch, removeDeletedVisitPhotos, removeDroppedWorksheetPhotos } from './_salon-check.js';
 import { handleWorksheetEmail, cleanWorksheetPatch } from './_worksheets.js';
 import { handleDataFeedback } from './_feedback.js';
 import { handleMyNumbers } from './_my-numbers.js';
@@ -194,7 +194,7 @@ export default async function handler(req, res) {
           res.status(403).json({ error: 'Only managers, District Leaders and leadership can save worksheets.' });
           return;
         }
-        const checked = cleanWorksheetPatch(patch, employee, employee.role === 'manager' ? await loadRow(supabase, 'worksheets') : null);
+        const checked = cleanWorksheetPatch(patch, employee, await loadRow(supabase, 'worksheets'));
         if (checked.error) {
           res.status(checked.status || 400).json({ error: checked.error });
           return;
@@ -264,6 +264,7 @@ export default async function handler(req, res) {
       const { error: upsertError } = await supabase.from('weekly_report').upsert({ report_id: key, payload: merged }, { onConflict: 'report_id' });
       if (upsertError) throw new Error(upsertError.message);
       if (key === 'salon_checks') await removeDeletedVisitPhotos(supabase, current, patch);
+      if (key === 'worksheets') await removeDroppedWorksheetPhotos(supabase, current, patch);
       res.status(200).json({ ok: true, data: filterPayload(key, merged, employee) });
       return;
     }

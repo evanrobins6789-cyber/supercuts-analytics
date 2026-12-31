@@ -12,9 +12,9 @@
 
 import { createServiceClient, requireSession } from '../src/serverAuth.js';
 import { STORE_CODE_TO_NAME } from '../src/storeDirectory.js';
-import { WS_METRICS, cleanWorksheetValues, getWorksheet, isCombTemplate, combStepFor } from '../src/worksheets.js';
+import { WS_METRICS, cleanWorksheetValues, getWorksheet, isCombTemplate, combStepFor, sectionTakesPhotos, sectionMaxPhotos, worksheetPhotoPaths } from '../src/worksheets.js';
 import { WORKSHEET_ROLES } from '../src/scopeFilter.js';
-import { SALON_CHECK_SEND_TO, sendStoreEmail, storeEmailSetupError } from './_salon-check.js';
+import { SALON_CHECK_SEND_TO, sendStoreEmail, storeEmailSetupError, isPhotoPath, signPhotosForEmail } from './_salon-check.js';
 import { BRAND, FONT, escapeHtml } from './leaderboard-email.js';
 
 const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -31,10 +31,21 @@ function cleanEmailLog(emails) {
   return Object.keys(out).length ? { emails: out } : {};
 }
 
+// Only photos in a section that takes them, and only under the sheet's store.
+function cleanPhotos(code, photos, template) {
+  const out = {};
+  template.sections.filter(sec => sectionTakesPhotos(template, sec)).forEach(sec => {
+    const list = Array.isArray(photos?.[sec.id]) ? [...new Set(photos[sec.id])].filter(p => isPhotoPath(code, p)).slice(0, sectionMaxPhotos(sec)) : [];
+    if (list.length) out[sec.id] = list;
+  });
+  return out;
+}
+
 // patch: { [code]: { [id]: worksheet | null } } -> { patch } or { error, status }.
 // Store scoping is checked by the caller, like every other patchable key.
-// existing: the saved worksheets, needed for a manager, who may only change
-// sheets they filled out themselves (a DL's visit report is read-only to them).
+// existing: the saved worksheets. A manager may only change sheets they filled
+// out themselves (a DL's visit report is read-only to them), and a save from a
+// page loaded before photos existed (no `photos` at all) keeps the saved ones.
 export function cleanWorksheetPatch(patch, employee, existing = null) {
   const isManager = employee.role === 'manager';
   if (!patch || typeof patch !== 'object') return { error: 'Nothing to save.' };
@@ -55,9 +66,11 @@ export function cleanWorksheetPatch(patch, employee, existing = null) {
       const template = getWorksheet(w.template);
       if (!template) return { error: 'Unknown worksheet.' };
       if (!ISO_DATE.test(w.date || '')) return { error: 'Pick the visit date.' };
+      const photos = cleanPhotos(code, w.photos === undefined ? saved?.photos : w.photos, template);
       out[code][id] = {
         id, code, template: template.id, date: w.date,
         values: cleanWorksheetValues(template, w.values),
+        ...(Object.keys(photos).length ? { photos } : {}),
         by: (isManager ? '' : str(w.by, 120)) || employee.name || '',
         savedAt: str(w.savedAt, 40) || new Date().toISOString(),
         updatedAt: new Date().toISOString(),
@@ -77,7 +90,7 @@ const blank = `<span style="color:${BRAND.inkSoft};">&mdash;</span>`;
 const text = v => (v ? escapeHtml(v).replace(/\n/g, '<br>') : blank);
 const cellText = (col, v) => (col.type === 'check' ? (v ? '&#10003;' : '') : col.type === 'date' ? escapeHtml(fmtDate(v)) : escapeHtml(v || ''));
 
-export function buildWorksheetEmail({ ws, storeName, siteUrl }) {
+export function buildWorksheetEmail({ ws, storeName, siteUrl, photoUrls = {} }) {
   const t = getWorksheet(ws.template);
   const v = ws.values || {};
   const th = `padding:6px 8px;font-family:${FONT};font-size:12px;font-weight:700;text-align:left;background:${BRAND.paper};border:1px solid ${BRAND.line};color:#222;`;
@@ -100,6 +113,9 @@ export function buildWorksheetEmail({ ws, storeName, siteUrl }) {
       const on = new Set(val || []);
       return `${label(f.label)}${f.options.map(o => `<div style="font-family:${FONT};font-size:13px;color:#222;padding:1px 0;">${on.has(o.id) ? '&#9745;' : '&#9744;'} ${escapeHtml(o.label)}</div>`).join('')}`;
     }
+    if (f.type === 'checknotes') {
+      return `${label(f.label)}${table(['', 'Area', 'Comments'], f.options.map(o => `<tr><td style="${td}width:18px;">${val?.[o.id]?.on ? '&#9745;' : '&#9744;'}</td><td style="${td}">${escapeHtml(o.label)}</td><td style="${td}">${val?.[o.id]?.note ? text(val[o.id].note) : ''}</td></tr>`))}`;
+    }
     if (f.type === 'grid') {
       const rows = val || [];
       if (f.rowLabels) {
@@ -121,10 +137,17 @@ export function buildWorksheetEmail({ ws, storeName, siteUrl }) {
     return '';
   };
 
+  const photosHtml = sec => {
+    const paths = ws.photos?.[sec.id] || [];
+    if (!paths.length) return '';
+    const shown = paths.filter(p => photoUrls[p]);
+    const missing = paths.length - shown.length;
+    return `<div style="margin:10px 0 4px;">${shown.map(p => `<a href="${escapeHtml(photoUrls[p])}" style="display:inline-block;margin:0 6px 6px 0;"><img src="${escapeHtml(photoUrls[p])}" width="180" alt="${escapeHtml(sec.title)} photo" style="display:block;width:180px;max-width:100%;height:auto;border-radius:6px;border:1px solid ${BRAND.line};"></a>`).join('')}${missing ? `<div style="font-family:${FONT};font-size:12px;color:${BRAND.inkSoft};">${missing} photo${missing === 1 ? '' : 's'} couldn't be loaded.</div>` : ''}</div>`;
+  };
   const sections = t.sections.map(sec => `
       <tr><td style="padding:14px 22px 0;">
         <div style="font-family:${FONT};font-size:14px;font-weight:700;color:#fff;background:${BRAND.navy2};padding:8px 10px;border-radius:6px;">${escapeHtml(sec.title)}</div>
-        <div style="padding:2px 4px 4px;">${sec.fields.map(fieldHtml).join('')}</div>
+        <div style="padding:2px 4px 4px;">${sec.fields.map(fieldHtml).join('')}${photosHtml(sec)}</div>
       </td></tr>`).join('');
 
   const html = `<!doctype html><html><body style="margin:0;padding:0;background:${BRAND.paper};">
@@ -178,7 +201,8 @@ export async function handleWorksheetEmail(req, res) {
     const proto = (req.headers['x-forwarded-proto'] || 'https').split(',')[0];
     const siteUrl = req.headers.host ? `${proto}://${req.headers.host}` : null;
     const storeName = STORE_CODE_TO_NAME[code] || `Store ${code}`;
-    const email = buildWorksheetEmail({ ws, storeName, siteUrl });
+    const photoUrls = await signPhotosForEmail(supabase, worksheetPhotoPaths(ws));
+    const email = buildWorksheetEmail({ ws, storeName, siteUrl, photoUrls });
     const sent = await sendStoreEmail(supabase, { to, code, email, execName: 'Leadership' });
     if (sent.error) {
       res.status(sent.status).json({ error: sent.error });
