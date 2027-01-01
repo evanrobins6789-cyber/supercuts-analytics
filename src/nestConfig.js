@@ -11,13 +11,13 @@ export const nestVisible = role => NEST_OPEN || role === 'owner';
 export const STARTER_REWARDS = ['Cash', 'Amazon gift card', 'Visa gift card', 'Target gift card', 'Dunkin’ gift card']
   .flatMap(name => [10, 25, 50].map(cost => ({ id: `starter-${name}-${cost}`, name, cost, description: '', stock: null, active: true })));
 
-// Ideas to talk over (user, 2027-01-01: merch, shears etc., no firm prices).
-// Preview only: no points shown, never saved. An idea drops off once a reward
+// Ideas to talk over, with MADE-UP prices (user asked for made-up ones,
+// 2027-01-01). Preview only, labeled "Sample price", never saved. An idea drops off once a reward
 // with the same name is saved in Setup > Rewards.
 export const REWARD_IDEAS = [
-  'Supercuts T-shirt', 'Supercuts sweatshirt', 'Supercuts hat', 'Supercuts tumbler', 'Supercuts tote bag',
-  'Shears', 'Thinning shears', 'Clippers', 'Trimmer', 'Blow dryer', 'Shear case',
-].map(name => ({ id: `idea-${name}`, name, cost: null, idea: true }));
+  ['Supercuts T-shirt', 20], ['Supercuts sweatshirt', 40], ['Supercuts hat', 20], ['Supercuts tumbler', 25], ['Supercuts tote bag', 15],
+  ['Shears', 150], ['Thinning shears', 100], ['Clippers', 120], ['Trimmer', 75], ['Blow dryer', 80], ['Shear case', 30],
+].map(([name, cost]) => ({ id: `idea-${name}`, name, cost, description: '', stock: null, active: true, idea: true }));
 export const withIdeas = rewards => {
   if (NEST_OPEN) return rewards;
   const have = new Set(rewards.map(r => r.name.trim().toLowerCase()));

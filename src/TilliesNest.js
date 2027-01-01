@@ -6,7 +6,7 @@ import { NEST_OPEN, STARTER_REWARDS, groupRewards, withIdeas } from './nestConfi
 // reward list, the orders to fill and everyone's balances are in Setup >
 // Rewards. Until NEST_OPEN, leadership sees it with a sample balance and
 // nothing can be redeemed.
-const SAMPLES = [0, 10, 25, 50, 100];
+const SAMPLES = [0, 25, 50, 100, 150];
 const ICONS = [[/cash/i, '💵'], [/amazon/i, '📦'], [/visa|mastercard/i, '💳'], [/target/i, '🎯'], [/dunkin|starbucks|coffee/i, '☕'], [/gift card/i, '🎁'], [/sweatshirt|hoodie/i, '🧥'], [/shirt/i, '👕'], [/\bhat\b/i, '🧢'], [/tumbler/i, '🥤'], [/tote/i, '👜'], [/case/i, '💼'], [/shears/i, '✂️'], [/clipper|trimmer/i, '💈'], [/dryer/i, '💨']];
 const iconFor = name => (ICONS.find(([re]) => re.test(name)) || [null, '⭐'])[1];
 const fmtDay = iso => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
@@ -74,7 +74,8 @@ export default function TilliesNestTab({ token, showToast }) {
                     <div key={c.name} className="reward-card nest-card">
                       <p className="reward-card-name"><span className="nest-icon" aria-hidden="true">{iconFor(c.name)}</span>{c.name}</p>
                       {c.description && <p className="reward-card-desc">{c.description}</p>}
-                      {c.options[0].idea ? <p className="nest-idea">Idea · points to be decided</p> : <div className="nest-amounts">
+                      {c.options[0].idea && <p className="nest-idea">Sample price</p>}
+                      <div className="nest-amounts">
                         {c.options.map(r => {
                           const out = r.stock != null && r.stock <= 0;
                           return (
@@ -85,8 +86,8 @@ export default function TilliesNestTab({ token, showToast }) {
                             </button>
                           );
                         })}
-                      </div>}
-                      {cheapest != null && balance < cheapest && <p className="reward-card-note">{cheapest - balance} more point{cheapest - balance === 1 ? '' : 's'} to go</p>}
+                      </div>
+                      {balance < cheapest && <p className="reward-card-note">{cheapest - balance} more point{cheapest - balance === 1 ? '' : 's'} to go</p>}
                     </div>
                   );
                 })}
