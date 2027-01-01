@@ -7,7 +7,7 @@
 //                        email per DL. A failed email is tried again next time.
 //   handleCombRequests   { action: 'comb-requests' }: owner sees all, a DL
 //                        their stores'. Used by the Comb Coaching tab.
-//   sendCombWeekly       Sunday evening (vercel.json schedule -> GET
+//   sendCombWeekly       Friday evening (vercel.json schedule -> GET
 //                        /api/leaderboard-email): one summary of every request
 //                        not in an earlier summary, to COMB_SUMMARY_EMAIL
 //                        (comma separated: Kendra, Patti, Lauren, Karen).

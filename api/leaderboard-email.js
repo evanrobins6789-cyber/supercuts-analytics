@@ -471,7 +471,7 @@ export { loadHistory, loadRow, BRAND, FONT, escapeHtml, fmt$, fmtInt, sectionBan
 export { loadChunked, yoyChange, storeChangeCell };
 
 export default async function handler(req, res) {
-  // Sunday evening comb form summary: Vercel's schedule (vercel.json) sends a
+  // Friday evening comb form summary: Vercel's schedule (vercel.json) sends a
   // GET with CRON_SECRET. Here because the deployment is at the 12-function cap.
   if (req.method === 'GET') {
     const cron = process.env.CRON_SECRET;

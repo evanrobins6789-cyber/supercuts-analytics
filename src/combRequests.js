@@ -29,5 +29,5 @@ export function combRequestContext(requests, worksheets) {
   const list = withCombStatus(requests, worksheets);
   if (!list.length) return '';
   const open = list.filter(r => !r.form);
-  return `COMB FORM REQUESTS: a 1-3 star Google review about the quality of a haircut automatically emails that store's DL to fill out a Blue Comb Form, and leadership gets a summary every Sunday evening. ${list.length} requests so far, ${open.length} not filled out yet.\n${list.slice(-40).reverse().map(r => `${r.reviewDate} ${r.storeName} (DL ${r.dl || 'none'}) ${r.rating} stars: "${r.text.slice(0, 200)}" - ${r.form ? `form filled out ${r.form.date}` : 'not filled out yet'}`).join('\n')}\n`;
+  return `COMB FORM REQUESTS: a 1-3 star Google review about the quality of a haircut automatically emails that store's DL to fill out a Blue Comb Form, and leadership gets a summary every Friday evening. ${list.length} requests so far, ${open.length} not filled out yet.\n${list.slice(-40).reverse().map(r => `${r.reviewDate} ${r.storeName} (DL ${r.dl || 'none'}) ${r.rating} stars: "${r.text.slice(0, 200)}" - ${r.form ? `form filled out ${r.form.date}` : 'not filled out yet'}`).join('\n')}\n`;
 }
