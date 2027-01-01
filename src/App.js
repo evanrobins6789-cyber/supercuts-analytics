@@ -40,6 +40,7 @@ import { buildMyNumbers, pickOwnRecords, normalizePersonName, buildPeerStats, be
 import { buildPayBreakdown, buildCoaching } from './payCoach';
 import { buildReputation, reputationContext } from './reputation';
 import { TabMenu } from './TabMenu';
+import { Popups, TutorialButton } from './Popups';
 import WorksheetsTab, { worksheetDraftInfo, submitToAll } from './WorksheetsTab';
 import SixtyDayTab from './SixtyDayTab';
 import CombTab from './CombTab';
@@ -54,6 +55,7 @@ import { SchedulingTab, parseShiftFile, mergeShiftMonth, analyzeSchedules, sched
 import { parseAppointmentsFile, classifyAppointments, mergeApptMonth, apptMonths, analyzeAppointments, appointmentsContext, lostForSchedules } from './appointments';
 import { CouponsTab, couponsContext, couponPresets } from './coupons';
 import { CollectiveGoalBars } from './CollectiveGoalBars';
+import { FriendsWithScissorsWidget } from './friendsWithScissors';
 import { MaintenanceRequestWidget, MaintenanceSetupTab } from './maintenance';
 import { startPush, stopPush, sendPushNotification, PushSetupTab } from './push';
 import { ScreensSetupTab, loadScreens, signageContext } from './signage';
@@ -2667,7 +2669,7 @@ function PayTrackerCard({ data, onPick = null, pickedName = null }) {
   );
 }
 
-function HomepageTab({ report, history, weeklyHistory, fallbackEmployeesByStore, news, events, reviews, onOpenNews, canPost, onAddNews, onAddEvent, newsGroups, onImageError, rankToken, rankRole, payTracker = null, onPayPick = null, payFocusName = null, maintenance = null }) {
+function HomepageTab({ report, history, weeklyHistory, fallbackEmployeesByStore, news, events, reviews, onOpenNews, canPost, onAddNews, onAddEvent, newsGroups, onImageError, rankToken, rankRole, payTracker = null, onPayPick = null, payFocusName = null, maintenance = null, userName = '' }) {
   const todayISO = useMemo(() => new Date().toISOString().slice(0, 10), []);
   const sortedNews = useMemo(() => [...news].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || '')), [news]);
   const reportUsable = report && !isReportStale(report);
@@ -2847,7 +2849,8 @@ function HomepageTab({ report, history, weeklyHistory, fallbackEmployeesByStore,
 
         <div className="homepage-sidebar">
           <ReviewSpotlightWidget report={report} fallbackEmployeesByStore={fallbackEmployeesByStore} reviews={reviews} bitmojiImg={bitmojiImg} bitmojiActive={bitmojiKey === 'spotlight'} />
-          {maintenance && <MaintenanceRequestWidget {...maintenance} />}
+          {maintenance && LEADERS.includes(rankRole) && <MaintenanceRequestWidget {...maintenance} />}
+          {maintenance && <FriendsWithScissorsWidget token={maintenance.token} userName={rankRole === 'owner' ? '' : userName} storeCodes={maintenance.storeCodes} disabledNote={maintenance.disabledNote} />}
           <CoreValuesWidget bitmojiImg={bitmojiImg} bitmojiActive={bitmojiKey === 'corevalues'} />
           <SiteTipsWidget role={rankRole} />
         </div>
@@ -12077,6 +12080,7 @@ export default function App() {
   const [goldCombs, setGoldCombs] = useState({});
   // People leadership took off the 60 Day list: { [normalized name]: { name, by, at } }.
   const [sixtyRemoved, setSixtyRemoved] = useState({});
+  const [tutorialAgain, setTutorialAgain] = useState(false); // "Show this page's tutorial" tapped
   const [feedbackOpen, setFeedbackOpen] = useState(false); // the header's "errors with the data?" box
   const [news, setNews] = useState([]);
   const [newsGroups, setNewsGroups] = useState([]); // [{name, color}], manager-curated order
@@ -14221,6 +14225,11 @@ export default function App() {
         </div>
       </header>
 
+      <TutorialButton onClick={() => setTutorialAgain(true)} />
+      <Popups tab={tab} role={u.role} name={shownUserName} token={currentUser.token} id={currentUser.id || currentUser.name}
+        auto={currentUser.role !== 'owner' && !viewing && !presenting} reviews={myNumbersSummary?.reputation?.reviews || null}
+        storeName={code => STORE_CODE_TO_NAME[code] || `Store ${code}`} again={tutorialAgain} onAgainDone={() => setTutorialAgain(false)} />
+
       <TabMenu key={currentUser.token} userKey={currentUser.name} token={currentUser.token} tabs={visibleTabs} tab={tab} onPick={setTab} onSaveError={msg => showToast(`Couldn't save your favorite tabs (${msg})`, 'error')}
         links={u.role === 'owner' || u.role === 'district_leader' ? [{ label: 'Recruitment Tracker', href: 'https://lauren4robins-crypto.github.io/sc-gc-recruit/' }] : []} />
       <main className="app-main" key={`${presenting ? 'main-presenting' : 'main-live'}-${viewing ? viewAs.name : ''}`}>
@@ -14239,6 +14248,7 @@ export default function App() {
             newsGroups={newsGroups} onImageError={msg => showToast(msg, 'error')}
             rankToken={!viewing && (u.role === 'manager' || u.role === 'district_leader') ? currentUser.token : null} rankRole={u.role}
             payTracker={viewing ? null : payTracker} onPayPick={setPayFocusName} payFocusName={payFocusName}
+            userName={shownUserName}
             maintenance={{
               token: currentUser.token, role: u.role, storeCodes: u.store_codes,
               disabledNote: presenting ? 'Turned off in Presenter Mode.' : viewing ? 'Turned off while viewing as someone else.' : null,

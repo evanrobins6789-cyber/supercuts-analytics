@@ -2907,3 +2907,35 @@ button.sixty-kpi { cursor: pointer; }
 .ut-down { color: var(--green); }
 .ut-none { color: var(--ink-soft); }
 .ut-alert { background: #FDF1F1; }
+
+/* Page tutorials and review shout-outs (src/Popups.js) */
+.pop-again { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 8px 12px; background: var(--navy-2); }
+.pop-again button { min-height: 36px; padding: 6px 14px; border: 1px solid rgba(255,255,255,0.45); border-radius: 8px; background: none; color: #fff; font: 600 13px 'Inter', sans-serif; cursor: pointer; }
+.pop-again button:hover { background: #fff; color: var(--navy); }
+.pop-overlay { position: fixed; inset: 0; z-index: 2500; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(10,16,26,0.7); }
+.pop-shout { width: 100%; max-width: 460px; max-height: 88vh; overflow-y: auto; border-radius: 14px; background: var(--card); box-shadow: 0 20px 60px rgba(0,0,0,0.45); outline: none; }
+.pop-shout-top { padding: 26px 26px 22px; background: var(--navy); color: #fff; text-align: center; }
+.pop-shout-stars { color: #FFD23F; font-size: 34px; line-height: 1; letter-spacing: 4px; }
+.pop-shout-title { margin-top: 12px; font: 700 30px/1.1 'Barlow Condensed', sans-serif; overflow-wrap: anywhere; }
+.pop-shout-body { padding: 22px 26px 20px; color: var(--navy); }
+.pop-shout-quote { font-size: 17px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pop-shout-meta { margin-top: 10px; font-size: 13px; color: var(--ink-soft); }
+.pop-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.pop-count { margin-right: auto; font-size: 13px; color: var(--ink-soft); white-space: nowrap; }
+.pop-btn { min-height: 44px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--navy); font: 600 14px 'Inter', sans-serif; cursor: pointer; }
+.pop-btn:hover { background: var(--paper); }
+.pop-btn--main { border-color: var(--navy); background: var(--navy); color: #fff; }
+.pop-btn--main:hover { background: var(--navy-2); }
+.pop-tour { position: fixed; inset: 0; z-index: 2500; }
+.pop-tour--dim { background: rgba(10,16,26,0.7); }
+.pop-tour-box { position: fixed; border-radius: 10px; box-shadow: 0 0 0 3px #FFD23F, 0 0 0 200vmax rgba(10,16,26,0.7); pointer-events: none; }
+.pop-tour-card { position: fixed; width: min(380px, calc(100vw - 16px)); padding: 18px 20px 16px; border-radius: 12px; background: var(--card); color: var(--navy); box-shadow: 0 12px 40px rgba(0,0,0,0.4); outline: none; }
+.pop-tour-card--middle { top: 50%; left: 50%; transform: translate(-50%, -50%); }
+.pop-tour-page { font-size: 13px; color: var(--ink-soft); }
+.pop-tour-title { margin-top: 2px; font: 700 24px/1.15 'Barlow Condensed', sans-serif; }
+.pop-tour-text { margin-top: 6px; font-size: 15px; line-height: 1.5; }
+
+/* Homepage Friends with Scissors box (src/friendsWithScissors.js) */
+.friends-offer { margin: 0 0 12px; font: 700 24px/1.15 'Barlow Condensed', sans-serif; color: var(--green); }
+.friends-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--navy); }
+.friends-field .homepage-input { width: 100%; margin: 0; background: var(--card); font-weight: 400; }

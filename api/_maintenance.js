@@ -1,9 +1,9 @@
 // Server-side handler (not its own Vercel function: the Hobby plan caps a
 // deployment at 12; reached as POST /api/scoped-data { action: 'maintenance-request' }).
 //
-// Homepage "Maintenance Request" widget (src/maintenance.js). Any logged-in
-// role can send one, for a store they're assigned to (the owner can pick any
-// store). Each request is:
+// Homepage "Maintenance Request" widget (src/maintenance.js). Managers,
+// DLs and leadership can send one (user, 2027-01-01), for a store they're
+// assigned to (the owner can pick any store). Each request is:
 //   1. saved to its own `maintenance_request_<id>` row in weekly_report, so
 //      nothing is lost if the Sheet isn't set up yet, and two stores sending
 //      at once can't overwrite each other; then
@@ -79,6 +79,10 @@ export async function handleMaintenanceRequest(req, res) {
   const { employee, error: sessionError } = await requireSession(supabase, token);
   if (!employee) {
     res.status(401).json({ error: sessionError });
+    return;
+  }
+  if (!['owner', 'district_leader', 'manager'].includes(employee.role)) {
+    res.status(403).json({ error: 'Only managers, District Leaders and leadership can send maintenance requests.' });
     return;
   }
   const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;

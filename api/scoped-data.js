@@ -19,6 +19,8 @@ import { handleMyNumbers } from './_my-numbers.js';
 import { handleTeamNumbers } from './_team-numbers.js';
 import { handlePayRates } from './_pay-rates.js';
 import { handleTabFavorites } from './_tab-favorites.js';
+import { handleReferral } from './_referrals.js';
+import { handlePopups } from './_popups.js';
 import { handleCouponStats } from './_coupon-stats.js';
 import { handleMaintenanceRequest } from './_maintenance.js';
 import { handleKv } from './_kv.js';
@@ -83,6 +85,11 @@ export default async function handler(req, res) {
     await handleTabFavorites(req, res);
     return;
   }
+  // Which tutorials / review shout-outs the caller has seen (api/_popups.js).
+  if (req.body?.action === 'popups-load' || req.body?.action === 'popups-seen') {
+    await handlePopups(req, res);
+    return;
+  }
   // Shear Check "email the DL" rides here too (api/_salon-check.js).
   if (req.body?.action === 'salon-check-email') {
     await handleSalonCheckEmail(req, res);
@@ -111,6 +118,12 @@ export default async function handler(req, res) {
   // Homepage maintenance requests -> Google Sheet (api/_maintenance.js).
   if (req.body?.action === 'maintenance-request') {
     await handleMaintenanceRequest(req, res);
+    return;
+  }
+
+  // Homepage "Friends with Scissors" referrals (api/_referrals.js).
+  if (req.body?.action === 'friend-referral') {
+    await handleReferral(req, res);
     return;
   }
 

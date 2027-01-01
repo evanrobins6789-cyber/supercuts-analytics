@@ -3,7 +3,8 @@ import { sendMaintenanceRequest } from './auth';
 import { STORE_CODE_TO_NAME } from './storeDirectory';
 
 // ─── Maintenance requests ──────────────────────────────────────────────────
-// Homepage sidebar widget (under Shoutouts): pick a store, type the issue,
+// Homepage sidebar widget (under Shoutouts), for managers, DLs and leadership
+// only (user, 2027-01-01; stylists don't see it): pick a store, type the issue,
 // Send. api/_maintenance.js saves it (`maintenance_request_<id>` rows) and
 // passes it to a Google Sheet's Apps Script web app, which adds the row and
 // keeps the Sheet sorted by DL. The DL is looked up on the server from
@@ -146,7 +147,7 @@ function reply_(obj) {
     <div className="setup-section">
       <div className="setup-sql-card">
         <p className="chart-title">Maintenance requests → Google Sheet</p>
-        <p className="step-body">The Homepage has a "Maintenance Request" box under Shoutouts. Anyone logged in picks a store (their own store; you can pick any) and types the issue. Each request is saved on the site and sent to a Google Sheet, where it's added to a "Requests" tab sorted by DL (newest first within each DL). The DL comes from the store roster. Status (Open / In Progress / Done) and Notes are columns for you to fill in, and they move with their row when the Sheet re-sorts. Until steps 1–4 are done, requests are still saved, and the sender sees a note that the Sheet isn't connected.</p>
+        <p className="step-body">The Homepage has a "Maintenance Request" box under Shoutouts. Managers, DLs and leadership pick a store (their own stores; you can pick any) and types the issue. Each request is saved on the site and sent to a Google Sheet, where it's added to a "Requests" tab sorted by DL (newest first within each DL). The DL comes from the store roster. Status (Open / In Progress / Done) and Notes are columns for you to fill in, and they move with their row when the Sheet re-sorts. Until steps 1–4 are done, requests are still saved, and the sender sees a note that the Sheet isn't connected.</p>
       </div>
       <div className="setup-step">
         <div className="step-num">1</div>

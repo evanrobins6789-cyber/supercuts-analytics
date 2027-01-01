@@ -226,6 +226,21 @@ export function saveTabFavorites(token, tabs) {
   return postJson('/api/scoped-data', { action: 'tab-favorites-save', token, tabs });
 }
 
+// Page tutorials and review shout-outs already seen (api/_popups.js). `add`:
+// { tutorials: [tab names], shoutouts: [review keys] }.
+export function loadPopupsSeen(token) {
+  return postJson('/api/scoped-data', { action: 'popups-load', token });
+}
+export function markPopupsSeen(token, add) {
+  return postJson('/api/scoped-data', { action: 'popups-seen', token, ...add });
+}
+
+// Homepage "Friends with Scissors" referral -> saved + emailed to leadership
+// (api/_referrals.js). Blocked in presenter mode / View as.
+export function sendReferral(token, fields) {
+  return postWrite('/api/scoped-data', { ...fields, action: 'friend-referral', token });
+}
+
 // Homepage maintenance request -> saved + sent to the Google Sheet
 // (api/_maintenance.js). Blocked in presenter mode like any other write.
 export function sendMaintenanceRequest(token, storeCode, issue) {

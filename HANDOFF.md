@@ -71,6 +71,19 @@
 
 ### Everything else, newest first
 
+**Friends with Scissors referral box (2027-01-01).** User: Homepage box under Maintenance Request, "earn $500 for referring a friend".
+- `src/friendsWithScissors.js` + `api/_referrals.js` (scoped-data `friend-referral`). All six fields required: referrer's name, store, phone; friend's name, phone, email. Every store is listed, because stylist logins have no store_codes (user, same day: Maintenance Request is now for managers, DLs and leadership only; hidden from stylists, and the server refuses them).
+- Saved as `friend_referral_<id>` rows (owner-only read, no kv writes), then emailed to `REFERRAL_EMAIL` (comma separated; set 2027-01-01 on both Vercel projects to Patti, Lauren and Karen, user), else `DATA_FEEDBACK_EMAIL`. No screen lists them yet. Left out of Tilly on purpose (phone numbers, emails).
+- Payout rules (when the $500 is paid) weren't given, so the box doesn't state any.
+- Verified in a browser as a stylist (phone width) and leadership, database writes faked. The email was never sent for real.
+
+**Page tutorials + review shout-out pop-up (2027-01-01).** Approved and pushed by the user the same day.
+- **Tutorials**: every tab has a short step-by-step pop-up (text and targets in `src/tutorials.js`, by role; UI in `src/Popups.js`). Staff get a page's tutorial the first time they open it. Leadership (owner) never gets them automatically, only from the button. **When a tab changes, update its steps.**
+- **Shout-outs**: on the Homepage, a login named in a new 5-star review from the last 30 days gets a pop-up with the review (one pop-up, several pages if several reviews). Uses the My Reputation matching, so two people with the same first name at one store both get it. Review dates are "YYYY-MM-DD HH:MM:SS UTC", which Safari may not parse: only the day is used.
+- **"Show this page's tutorial"** under the header, everyone, every page (with View as, that role's version). The leadership-only sample shout-out button used for review was removed.
+- **Already seen** is saved per login: `popups_seen_<employee id>` in weekly_report via `api/_popups.js` (through scoped-data, still 12 functions), plus a browser copy. No SQL needed.
+- Verified in a real browser on a local copy with live data and all writes blocked: all 29 tabs as leadership, manager and DL (phone width), shout-outs for a real match, and nothing repeats after a reload. Not checked on an iPhone.
+
 **Angela Sharpe = Exeter 80756 manager (2026-12-31).** She saw an empty Overview because her login (employees 586) was a plain `employee` with no store. Now `manager`, `{80756}`; `store_managers` 80756 changed from Nicole Klink (the DL) to Angela. She needs to log out and in once. `manager_emails` 80756 is still Nicole's: no address for Angela yet. A full roster upload will undo this unless it lists her as manager. Same symptom possible for other `employee` logins with a PIN and no store: Samantha Allen (759, Kutztown?), Megan Friday, Autumn Jackson, Khanh Hoang, Jaqueline Rafael; user to say if any are managers.
 
 **New Salon Visit Report + Manager Follow Up, photos on every worksheet, managers see full Shear Check results (2026-12-31).** User gave two replacement PDFs (Downloads/"Salon_Visit_Report_Condensed (1).pdf", "Salon_Leader_Visit_Worksheet_Updated (1).pdf").
