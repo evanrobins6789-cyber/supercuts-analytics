@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import WorksheetsTab from './WorksheetsTab';
+import WorksheetsTab, { worksheetDraftInfo } from './WorksheetsTab';
+import { salonCheckPhotoDelete } from './auth';
+import { withCombStatus, combRequestValues } from './combRequests';
 import { combEntries, combSummary, originLabel, nextCombStep } from './combForms';
 import { COMB_STEPS, COMB_DAYS_TO_COMPLETE } from './worksheets';
 import { getRangeTotals } from './metrics';
@@ -30,10 +32,30 @@ function rangeStart(key) {
   if (key === '90') { const d = new Date(); d.setDate(d.getDate() - 89); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
   return '';
 }
+// To do: reviews waiting on a form. Nothing shows when there are none.
+function CombRequests({ list, onStart }) {
+  const open = list.filter(r => !r.form);
+  if (!open.length) return null;
+  return (
+    <div className="sc-card comb-card comb-requests">
+      <p className="comb-card-title">🔵 Forms to fill out ({open.length})</p>
+      <p className="comb-card-sub">These reviews were about the quality of the cut. Talk with the stylist, then fill out a Blue Comb Form within {COMB_DAYS_TO_COMPLETE} days of the review.</p>
+      {open.map(r => (
+        <div key={r.id} className="comb-request">
+          <div className="comb-request-text">
+            <p className="comb-request-head"><b>{r.storeName}</b> · {r.rating}★ · {fmtLong(r.reviewDate)}{r.userName ? ` · ${r.userName}` : ''} · {r.dl ? `DL: ${r.dl}` : 'No DL'}</p>
+            <p className="comb-request-quote">“{r.text}”</p>
+          </div>
+          <button type="button" className="btn-primary comb-request-btn" onClick={() => onStart(r)}>Fill out the form</button>
+        </div>
+      ))}
+    </div>
+  );
+}
 const pct = v => (v == null ? '—' : `${Math.round(v * 100)}%`);
 
 export default function CombTab(props) {
-  const { worksheets, sixtyKeys, history, weeklyHistory, goldCombList = [], start, onStartUsed } = props;
+  const { worksheets, sixtyKeys, history, weeklyHistory, goldCombList = [], combRequests = [], groups = [], token, start, onStartUsed } = props;
   const [view, setView] = useState(start ? 'form' : 'summary'); // 'summary' | 'form' | 'guide'
   const [formStart, setFormStart] = useState(start || null);
   const [range, setRange] = useState('90');
@@ -61,6 +83,17 @@ export default function CombTab(props) {
   }, [entries, query]);
 
   const startForm = (template, extra = {}) => { setFormStart({ template, ...extra }); setView('form'); window.scrollTo(0, 0); };
+  // Reviews about a haircut that asked for a form, this person's stores only.
+  const requests = useMemo(() => {
+    const codes = new Set(groups.flatMap(g => g.stores.map(x => String(x.code))));
+    return withCombStatus(combRequests, worksheets).filter(r => codes.has(r.code)).reverse();
+  }, [combRequests, worksheets, groups]);
+  const startRequest = r => {
+    const draft = worksheetDraftInfo('blue-comb');
+    if (draft?.hasProgress && !window.confirm('You have an unfinished Blue Comb Form in this browser.\n\nOK = start this one (the unfinished one is cleared).\nCancel = stay here.')) return;
+    if (draft) draft.photos.forEach(p => salonCheckPhotoDelete(token, draft.code, p));
+    startForm('blue-comb', { code: r.code, values: combRequestValues(r) });
+  };
   const backToSummary = () => { setView('summary'); setFormStart(null); onStartUsed?.(); window.scrollTo(0, 0); };
 
   return (
@@ -87,7 +120,7 @@ export default function CombTab(props) {
         <>
           <button type="button" className="link-btn ws-back" onClick={backToSummary}>‹ Back to the comb summary</button>
           <WorksheetsTab {...props} only="comb" embedded key={JSON.stringify(formStart || {})}
-            start={formStart ? { template: formStart.template, code: formStart.code || '', stylist: formStart.stylist || '', opened: formStart.opened || null } : null}
+            start={formStart ? { template: formStart.template, code: formStart.code || '', stylist: formStart.stylist || '', values: formStart.values || null, opened: formStart.opened || null } : null}
             onDone={backToSummary} />
         </>
       )}
@@ -95,6 +128,7 @@ export default function CombTab(props) {
 
       {view === 'summary' && (
         <>
+          <CombRequests list={requests} onStart={startRequest} />
           <div className="comb-filters">
             <select className="text-input" value={range} onChange={e => setRange(e.target.value)} aria-label="Dates">
               {RANGES.map(r => <option key={r.key} value={r.key}>{r.label}</option>)}

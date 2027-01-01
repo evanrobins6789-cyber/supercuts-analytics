@@ -282,6 +282,7 @@ export default function WorksheetsTab(props) {
           <WorksheetForm key={`${templateId}-${opened?.id || 'new'}`} {...props} template={getWorksheet(templateId)} opened={opened} list={allList} groups={groups}
             startCode={!opened && start?.template === templateId ? start.code : null}
             startStylist={!opened && start?.template === templateId ? start.stylist || '' : ''}
+            startValues={!opened && start?.template === templateId ? start.values || null : null}
             onDone={() => { setOpened(null); setView('saved'); props.onDone?.(); }} />
         </>
       )}
@@ -320,13 +321,15 @@ function WorksheetPicker({ onPick, withShearCheck, onShearCheck, only, shearResu
   );
 }
 
-function WorksheetForm({ template, opened, ownOnly = false, startCode, startStylist = '', list, groups, history, weeklyHistory, goals, managers, reviews, goalForRange, salonChecks, canPhotos = false, token, onSave, onEmail, notify, userName, onDone }) {
+function WorksheetForm({ template, opened, ownOnly = false, startCode, startStylist = '', startValues = null, list, groups, history, weeklyHistory, goals, managers, reviews, goalForRange, salonChecks, canPhotos = false, token, onSave, onEmail, notify, userName, onDone }) {
   const [form, setForm] = useState(() => {
     if (opened) {
       const f = { ...emptyForm(template.id), code: opened.code, date: opened.date, values: opened.values || {}, photos: opened.photos || {}, savedId: opened.id, emails: opened.emails || null, noAuto: true, sent: Object.fromEntries(Object.entries(opened.emails || {}).map(([k, e]) => [k, e.to])) };
       return { ...f, savedKey: formKey(f) };
     }
     const draft = loadDraft(template.id);
+    // Started from a review that asked for a comb form.
+    if (startValues) return { ...emptyForm(template.id), code: startCode || '', values: startValues };
     // Started for one stylist (60 Day Stylists / Comb tab): a fresh form.
     if (startStylist) return { ...emptyForm(template.id), code: startCode || '', values: { stylist: startStylist } };
     // Started from a store's snapshot: keep the draft only if it's that store

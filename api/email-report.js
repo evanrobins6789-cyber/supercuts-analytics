@@ -20,6 +20,7 @@ import {
 } from '../src/parser.js';
 import { parseCosmoProfOrder, ordersKeyFor, orderId, isIgnoredOrder } from '../src/productOrders.js';
 import { saveUtilityBill } from './_utility-bills.js';
+import { requestCombForms } from './_comb-requests.js';
 
 const SUPABASE_URL = process.env.REACT_APP_SUPABASE_URL || '';
 // Service role (2026-11-20): weekly_report is locked to the server, so the
@@ -80,7 +81,9 @@ const HANDLERS = {
     const keptKeys = new Set(existing.map(reviewKey));
     const newOnes = parsed.reviews.filter(r => !keptKeys.has(reviewKey(r)));
     await saveRow('reviews', { ...parsed, reviews: [...kept, ...newOnes] });
-    return `Reviews saved — ${parsed.reviews.length} in file, ${newOnes.length} new, ${kept.length + newOnes.length} on file.`;
+    // New complaints about a haircut ask the DL for a Blue Comb Form.
+    const combs = await requestCombForms(supabase, [...kept, ...newOnes]);
+    return `Reviews saved — ${parsed.reviews.length} in file, ${newOnes.length} new, ${kept.length + newOnes.length} on file.${combs.created ? ` ${combs.created} comb forms requested.` : ''}`;
   },
   employee_start_dates: async (grid, fileName) => {
     const parsed = parseEmployeeStartDatesFromGrid(grid, fileName);

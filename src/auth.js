@@ -241,6 +241,11 @@ export function sendReferral(token, fields) {
   return postWrite('/api/scoped-data', { ...fields, action: 'friend-referral', token });
 }
 
+// Reviews about a haircut that asked a DL for a comb form (api/_comb-requests.js).
+export function loadCombRequests(token) {
+  return postJson('/api/scoped-data', { action: 'comb-requests', token });
+}
+
 // Homepage maintenance request -> saved + sent to the Google Sheet
 // (api/_maintenance.js). Blocked in presenter mode like any other write.
 export function sendMaintenanceRequest(token, storeCode, issue) {

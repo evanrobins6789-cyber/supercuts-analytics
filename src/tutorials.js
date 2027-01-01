@@ -68,6 +68,7 @@ export const TUTORIALS = {
   ],
   'Comb Coaching': [
     { at: '.comb-hero-btns, .comb-big', title: 'Start a form', body: 'After a coaching conversation, tap the Blue or Red Comb Form and fill it out.' },
+    { at: '.comb-requests', only: true, title: 'Forms to fill out', body: 'When a review complains about the quality of a cut, it shows up here. Tap the button and the review is filled in for you.' },
     { at: '.comb-kpis', only: true, title: 'What’s been coached', body: 'A summary of every form: what they were about, where they came from, and who has more than one.' },
     { at: '.comb-gold', only: true, title: 'Gold Combs', body: 'Great reviews marked with a Gold Comb on the Reviews page. Shout these stylists out.' },
   ],

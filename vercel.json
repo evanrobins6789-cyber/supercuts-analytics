@@ -1,6 +1,21 @@
 {
-  "rewrites": [{ "source": "/(.*)", "destination": "/" }],
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/"
+    }
+  ],
   "functions": {
-    "api/scan-lease-dates.js": { "maxDuration": 60 }
+    "api/scan-lease-dates.js": {
+      "maxDuration": 60
+    }
+  },
+  "schedules": {
+    "comb-weekly-summary": {
+      "schedule": "0 19 * * 0",
+      "timezone": "America/New_York",
+      "path": "/api/leaderboard-email",
+      "requestMethod": "GET"
+    }
   }
 }

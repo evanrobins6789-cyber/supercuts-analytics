@@ -14,7 +14,9 @@ import {
   pointsBalance, pointsAllBalances, pointsTransactions, pointsDeleteTransaction, finalizeGoals,
   pointsRedeem, pointsListRewards, pointsSaveReward, pointsDeleteReward, pointsMarkFulfilled,
   leaseUploadUrl, leaseViewUrl, leaseDeleteFile, scanLeaseDates, storeRank, lpLoad, lpSave, emailSalonCheck, emailWorksheet, changeSalonCheckQuestion, salonCheckPhotoDelete, myNumbers, teamNumbers, payRatesLoad, payRatesUpload, couponStats,
+  loadCombRequests,
 } from './auth';
+import { combRequestContext } from './combRequests';
 import { SALON_CHECK_MAX_PHOTOS, activeChecklist, checklistItems, visitChecklist, scoreSalonCheck, salonCheckList, salonCheckPhotoPaths } from './salonCheck';
 import { LP_RULES, parseLpSalesFile, parseLpAttendanceFile, parseLpRegisterFile, mergeLpDays, lpMonthPayload, analyzeLp, lpDefaultRange } from './lossPrevention';
 import UtilitiesTab from './UtilitiesTab';
@@ -12080,6 +12082,7 @@ export default function App() {
   const [goldCombs, setGoldCombs] = useState({});
   // People leadership took off the 60 Day list: { [normalized name]: { name, by, at } }.
   const [sixtyRemoved, setSixtyRemoved] = useState({});
+  const [combRequests, setCombRequests] = useState([]); // reviews that asked a DL for a comb form
   const [tutorialAgain, setTutorialAgain] = useState(false); // "Show this page's tutorial" tapped
   const [feedbackOpen, setFeedbackOpen] = useState(false); // the header's "errors with the data?" box
   const [news, setNews] = useState([]);
@@ -12791,6 +12794,16 @@ export default function App() {
     return r;
   }, [currentUser]);
   useEffect(() => { if (visitStart && tab !== visitStart.tab) setVisitStart(null); }, [tab, visitStart]);
+  // Reviews waiting on a comb form (leadership and DLs), refreshed each time the
+  // Comb Coaching tab opens.
+  const combRole = ['owner', 'district_leader'].includes(currentUser?.role);
+  const onCombTab = tab === 'Comb Coaching';
+  useEffect(() => {
+    if (!combRole || !currentUser?.token) { setCombRequests([]); return undefined; }
+    let gone = false;
+    loadCombRequests(currentUser.token).then(r => { if (!gone && r.ok) setCombRequests(r.requests || []); });
+    return () => { gone = true; };
+  }, [combRole, currentUser?.token, onCombTab]);
   // Overview store snapshot → "Shear Check" / a worksheet for that store. If an
   // unfinished one for a different store is in this browser, ask first.
   const startVisit = useCallback((kind, code) => {
@@ -14195,7 +14208,9 @@ export default function App() {
   const hundredStarts = hundredDayStarts(d.employeeRoster, presenting ? {} : sixtyRemoved);
   const sixtyKeys = new Set((sixtyData?.rows || []).map(r => r.key));
   const sixtyForTilly = () => { const data = sixtyData || sixtySource(); return data ? sixtyDayContext(data) : ''; };
-  const combTilly = () => { const data = sixtyData || sixtySource(); return combContext(d.worksheets, new Set((data?.rows || []).map(r => r.key))); };
+  // Presenter mode hides the real review text; View as shows that person's stores.
+  const shownCombRequests = presenting ? [] : viewing ? combRequests.filter(r => u.role === 'owner' || (u.storeCodes || []).map(String).includes(r.code)) : combRequests;
+  const combTilly = () => { const data = sixtyData || sixtySource(); return combContext(d.worksheets, new Set((data?.rows || []).map(r => r.key))) + combRequestContext(shownCombRequests, d.worksheets); };
   // Gold Combs from the Reviews tab, for the Comb Coaching tab's shout-outs.
   const goldCombList = tab === 'Comb Coaching' ? (d.reviews?.reviews || []).filter(r => d.goldCombs?.[reviewKey(r)]).map(r => {
     const name = STORE_CODE_TO_NAME[r.code] || `Store ${r.code}`;
@@ -14323,7 +14338,7 @@ export default function App() {
             onSave={handleSaveWorksheet} onEmail={handleEmailWorksheet} onDelete={handleDeleteWorksheet}
             notify={showToast} isOwner={u.role === 'owner'} userName={u.name}
             canPhotos={!presenting} token={currentUser.token}
-            sixtyKeys={sixtyKeys} goldCombList={goldCombList}
+            sixtyKeys={sixtyKeys} goldCombList={goldCombList} combRequests={shownCombRequests}
             start={visitStart?.tab === 'Comb Coaching' ? visitStart : null} onStartUsed={() => setVisitStart(null)} />
         )}
         {!needsReport && tab === 'Employees' && (report || hasHistoricalData) && (

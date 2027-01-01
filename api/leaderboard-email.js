@@ -31,6 +31,7 @@ import { STORE_CODE_TO_NAME } from '../src/storeDirectory.js';
 import { LEADER_ROSTER_SECTIONS } from '../src/leaderRoster.js';
 import { getRangeTotals, historyTotalsToReportShape, getLastFullWeekRange, sortByMetric, sameWeekdayLastYear, addDaysISO } from '../src/metrics.js';
 import { buildGoalProgressEmails } from './_goal-progress-email.js';
+import { sendCombWeekly } from './_comb-requests.js';
 
 const SUPABASE_URL = process.env.REACT_APP_SUPABASE_URL || '';
 // Service role (2026-11-20): weekly_report is locked to the server, so the
@@ -470,6 +471,17 @@ export { loadHistory, loadRow, BRAND, FONT, escapeHtml, fmt$, fmtInt, sectionBan
 export { loadChunked, yoyChange, storeChangeCell };
 
 export default async function handler(req, res) {
+  // Sunday evening comb form summary: Vercel's schedule (vercel.json) sends a
+  // GET with CRON_SECRET. Here because the deployment is at the 12-function cap.
+  if (req.method === 'GET') {
+    const cron = process.env.CRON_SECRET;
+    if (!cron || req.headers.authorization !== `Bearer ${cron}`) { res.status(401).json({ error: 'Not allowed.' }); return; }
+    try { res.status(200).json({ ok: true, ...(await sendCombWeekly()) }); } catch (err) {
+      console.error('comb weekly failed:', err.message);
+      res.status(500).json({ ok: false, error: err.message });
+    }
+    return;
+  }
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method not allowed' });
     return;

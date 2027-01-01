@@ -18,6 +18,7 @@
 import zlib from 'zlib';
 import { createServiceClient, requireSession } from '../src/serverAuth.js';
 import { filterPayload } from '../src/scopeFilter.js';
+import { requestCombForms } from './_comb-requests.js';
 
 const KEY_RE = /^[A-Za-z0-9_:.\-|]{1,200}$/;
 // Rows any logged-in role may write (what the app's non-owner screens save
@@ -34,13 +35,13 @@ const BATCH = 3;
 
 // iPhone push device rows (api/_push.js): owner-only to read, never written here.
 // friend_referral_ (api/_referrals.js): people's phone numbers and emails.
-const OWNER_ONLY_PREFIXES = ['push_device_', 'manager_emails', 'signage_', 'friend_referral_'];
+const OWNER_ONLY_PREFIXES = ['push_device_', 'manager_emails', 'signage_', 'friend_referral_', 'comb_request_', 'comb_weekly_'];
 const ownerOnly = (employee, key) => employee.role !== 'owner' && OWNER_ONLY_PREFIXES.some(p => String(key).startsWith(p));
 // Push device rows are written only by api/_push.js. manager_emails (Shear
 // Check "Send to Manager", 2026-12-03) is owner-only to read, but the owner
 // saves it from Setup → Managers.
 // signage_ (TV screens) rows are written only by api/_screens.js.
-const NO_WRITE_PREFIXES = ['push_device_', 'signage_', 'friend_referral_'];
+const NO_WRITE_PREFIXES = ['push_device_', 'signage_', 'friend_referral_', 'comb_request_', 'comb_weekly_'];
 
 const canWrite = (employee, key) => !NO_WRITE_PREFIXES.some(p => String(key).startsWith(p)) && (employee.role === 'owner' || SHARED_WRITE_KEYS.has(key) || SHARED_WRITE_PREFIXES.some(p => key.startsWith(p)));
 
@@ -122,6 +123,8 @@ export async function handleKv(req, res, { isSensitiveKey, sensitivePrefixes }) 
       if (value == null) { res.status(400).json({ error: 'Missing data.' }); return; }
       const { error } = await table().upsert({ report_id: key, payload: value }, { onConflict: 'report_id' });
       if (error) throw new Error(error.message);
+      // New complaints about a haircut ask the DL for a Blue Comb Form.
+      if (key === 'reviews') await requestCombForms(supabase, value.reviews);
       res.status(200).json({ ok: true });
       return;
     }
