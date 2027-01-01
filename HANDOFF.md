@@ -71,6 +71,15 @@
 
 ### Everything else, newest first
 
+**Regis "Contact Us" forms on the Reviews tab (2027-01-01).** From a Claude in Chrome handoff. Site side only; the Gmail filter/label `SC-ContactUs` and script line come after the deploy.
+- Intake: `api/email-report.js` type `contact_us` → `saveContactUs` (`api/_contact-us.js`), parser `parseContactUs` in `src/contactUs.js`. One `contact_us_<store>_<date>_<hash>` row per form in `weekly_report`; no database change. Repeat form (same store, date, comments, and email or phone) → 200, not saved twice. Errors are 422 with no customer details. Home address is not stored.
+- Reading: `api/scoped-data.js` action `contact-us`, loaded when Reviews opens. Same store rules as reviews. **Email and phone go only to owner + district_leader** (`CONTACT_ROLES`), stripped on the server for managers and employees, including ones typed in the comments. Nothing in Presenter Mode.
+- Reviews tab: "Contact Us (n)" switch, plus each form listed with its store's reviews. Never counted in ratings or totals. Stylist shown as the customer typed it, matched to no one.
+- They do NOT trigger Blue Comb Form emails (not asked for).
+- Setup > Email Reports script copy now has the `SC-ContactUs` line and the unread-only search. Don't paste it over the live script (wipes the secret).
+- Also fixed: in View as, the comb form request list was always empty (`storeCodes` vs `store_codes`).
+- Verified with made-up customers only: 23 intake/access checks, browser at 1280 and 390. No real Regis email has come through yet. Rallio auto-upload: the `reviews` row updated Jan 1 2:23 PM ET.
+
 **Tillie's Nest revisited, leadership-only preview (2027-01-01).** User: revisit points, only leadership sees the page for now, different things to redeem, 1 point = $1, e.g. 10 points = $10 and some gift cards.
 - `src/nestConfig.js`: `NEST_OPEN = false` hides the tab and Homepage tip from everyone but the owner role, shows a sample balance, and makes `api/points.js` refuse to redeem. Set to true to open it.
 - `src/TilliesNest.js` (moved out of App.js): rewards sharing a name are one card with an amount button each, grouped Cash / Gift cards / More.

@@ -22,6 +22,7 @@ import { handleTabFavorites } from './_tab-favorites.js';
 import { handleReferral } from './_referrals.js';
 import { handlePopups } from './_popups.js';
 import { handleCombRequests } from './_comb-requests.js';
+import { handleContactUs } from './_contact-us.js';
 import { handleCouponStats } from './_coupon-stats.js';
 import { handleMaintenanceRequest } from './_maintenance.js';
 import { handleKv } from './_kv.js';
@@ -56,6 +57,7 @@ export default async function handler(req, res) {
     return;
   }
   // Comb Coaching tab: reviews that asked for a form (api/_comb-requests.js).
+  if (req.body?.action === 'contact-us') { await handleContactUs(req, res); return; }
   if (req.body?.action === 'comb-requests') { await handleCombRequests(req, res); return; }
   // Goals tab "Finalize & email DLs" rides on this function (it does its
   // own owner-session check); see api/_finalize-goals.js for why.

@@ -14,9 +14,11 @@ import {
   pointsBalance, pointsAllBalances, pointsTransactions, pointsDeleteTransaction, finalizeGoals,
   pointsListRewards, pointsSaveReward, pointsDeleteReward, pointsMarkFulfilled,
   leaseUploadUrl, leaseViewUrl, leaseDeleteFile, scanLeaseDates, storeRank, lpLoad, lpSave, emailSalonCheck, emailWorksheet, changeSalonCheckQuestion, salonCheckPhotoDelete, myNumbers, teamNumbers, payRatesLoad, payRatesUpload, couponStats,
-  loadCombRequests,
+  loadCombRequests, loadContactUs,
 } from './auth';
 import { combRequestContext } from './combRequests';
+import ContactUsCard from './ContactUsCard';
+import { contactDay, contactUsContext, contactUsFor } from './contactUs';
 import TilliesNestTab from './TilliesNest';
 import { NEST_OPEN, STARTER_REWARDS, nestVisible } from './nestConfig';
 import { SALON_CHECK_MAX_PHOTOS, activeChecklist, checklistItems, visitChecklist, scoreSalonCheck, salonCheckList, salonCheckPhotoPaths } from './salonCheck';
@@ -7806,7 +7808,9 @@ function ReviewDateRangeBar({ start, end, onChange }) {
   );
 }
 
-function ReviewsTab({ report, fallbackEmployeesByStore, reviews, query, onQuery, reviewNotes, onAddReviewNote, goldCombs, onToggleGoldComb, currentUser }) {
+function ReviewsTab({ report, fallbackEmployeesByStore, reviews, query, onQuery, reviewNotes, onAddReviewNote, goldCombs, onToggleGoldComb, currentUser, contactForms = [] }) {
+  // Contact Us forms have no stars: listed with each store's reviews, never counted in them.
+  const [contactOnly, setContactOnly] = useState(false);
   // Export is for DL/leadership looking at a store's reviews, not rank-and-file.
   const canExportReviews = !!currentUser && currentUser.role !== 'employee';
   const [viewMode, setViewMode] = useState('flat'); // 'flat' | 'dl'
@@ -7846,6 +7850,7 @@ function ReviewsTab({ report, fallbackEmployeesByStore, reviews, query, onQuery,
       return true;
     });
   }, [reviews, reviewDateRange]);
+  const shownForms = contactForms.filter(f => (!reviewDateRange.start || contactDay(f) >= reviewDateRange.start) && (!reviewDateRange.end || contactDay(f) <= reviewDateRange.end));
   const totalCount = allReviews.length;
   const overallAvg = totalCount ? allReviews.reduce((s, r) => s + r.rating, 0) / totalCount : 0;
   const positive = allReviews.filter(isPositiveReview);
@@ -8042,16 +8047,19 @@ function ReviewsTab({ report, fallbackEmployeesByStore, reviews, query, onQuery,
 
   const renderReviewList = s => {
     const { reviewList, employeesForStore } = getStoreReviewData(s);
+    const forms = category || sentiment || mentionedOnly ? [] : shownForms.filter(f => f.code === s.code);
+    const items = [...reviewList.map(r => ({ r, day: (r.postedAt || '').slice(0, 10) })), ...forms.map(f => ({ f, day: contactDay(f) }))];
+    if (forms.length) items.sort((a, b) => b.day.localeCompare(a.day));
     return (
       <div className="dl-store-table review-list">
-        {reviewList.map((r, i) => (
+        {items.map(({ r, f }, i) => f ? <ContactUsCard key={f.id} form={f} /> : (
           <ReviewCard
             key={i} review={r} employeeMatch={detectEmployeeMention(r.message, employeesForStore)}
             notes={reviewNotes?.[reviewKey(r)]} onAddNote={onAddReviewNote}
             goldComb={!!goldCombs?.[reviewKey(r)]} onToggleGoldComb={onToggleGoldComb ? () => onToggleGoldComb(reviewKey(r)) : undefined}
           />
         ))}
-        {!reviewList.length && <p className="empty-note" style={{ padding: '12px' }}>No reviews to show here.</p>}
+        {!items.length && <p className="empty-note" style={{ padding: '12px' }}>No reviews to show here.</p>}
       </div>
     );
   };
@@ -8158,6 +8166,25 @@ function ReviewsTab({ report, fallbackEmployeesByStore, reviews, query, onQuery,
         onChange={(s, e) => setReviewDateRange({ start: s, end: e })}
       />
 
+      <div className="view-toggle" style={{ alignSelf: 'flex-start' }} role="group" aria-label="What to show">
+        <button type="button" className={`view-toggle-btn ${contactOnly ? '' : 'active'}`} aria-pressed={!contactOnly} onClick={() => setContactOnly(false)}>Reviews</button>
+        <button type="button" className={`view-toggle-btn cu-filter ${contactOnly ? 'active' : ''}`} aria-pressed={contactOnly} onClick={() => setContactOnly(true)}>✉ Contact Us ({shownForms.length})</button>
+      </div>
+
+      {contactOnly ? (() => {
+        const q = query.trim().toLowerCase();
+        const forms = shownForms.filter(f => !q || resolveStoreName(f.code).name.toLowerCase().includes(q));
+        return (
+          <>
+            <p className="section-hint">Messages guests sent through the Contact Us form on supercuts.com. They have no star rating, so they don’t count in the ratings or review totals.</p>
+            <SearchBox value={query} onChange={onQuery} placeholder="Search stores…" />
+            <div className="review-list">
+              {forms.map(f => <ContactUsCard key={f.id} form={f} showStore />)}
+              {!forms.length && <p className="empty-note">No Contact Us messages here.</p>}
+            </div>
+          </>
+        );
+      })() : (<>
       <div className="rv-top">
         <div className="rv-score">
           <p className="rv-score-label">Overall rating</p>
@@ -8336,6 +8363,7 @@ function ReviewsTab({ report, fallbackEmployeesByStore, reviews, query, onQuery,
           )}
         </>
       )}
+      </>)}
     </div>
   );
 }
@@ -11169,6 +11197,8 @@ const REPORT_LABELS = [
   { label: 'SC-ProductOrders', type: 'product_order', body: true },
   // Utility bills: the email plus any PDF attached to it.
   { label: 'SC-Utilities', type: 'utility_bill', body: true, pdfs: true },
+  // Regis "Contact Us" forms from supercuts.com (Reviews tab).
+  { label: 'SC-ContactUs', type: 'contact_us', body: true },
 ];
 
 function checkForReports() {
@@ -11181,7 +11211,8 @@ function checkForReports() {
 function processLabel(labelName, type, body, pdfs) {
   const label = GmailApp.getUserLabelByName(labelName);
   if (!label) return; // label doesn't exist in this Gmail account — skip it
-  label.getThreads().forEach(thread => {
+  // Unread only: reading every old thread hits Gmail's daily limit.
+  GmailApp.search('label:' + labelName + ' is:unread').forEach(thread => {
     thread.getMessages().forEach(message => {
       if (!message.isUnread()) return;
       if (body) { processBody(message, type, labelName, pdfs); return; }
@@ -12018,6 +12049,7 @@ export default function App() {
   const [goldCombs, setGoldCombs] = useState({});
   // People leadership took off the 60 Day list: { [normalized name]: { name, by, at } }.
   const [sixtyRemoved, setSixtyRemoved] = useState({});
+  const [contactForms, setContactForms] = useState([]); // Contact Us forms from supercuts.com, loaded when Reviews opens
   const [combRequests, setCombRequests] = useState([]); // reviews that asked a DL for a comb form
   const [tutorialAgain, setTutorialAgain] = useState(false); // "Show this page's tutorial" tapped
   const [feedbackOpen, setFeedbackOpen] = useState(false); // the header's "errors with the data?" box
@@ -12374,6 +12406,18 @@ export default function App() {
     if (currentUser?.role !== 'owner') { setScreensTilly(null); return; }
     loadScreens(currentUser.token).then(res => setScreensTilly(res.ok ? res : null));
   }, [currentUser]);
+
+  const wantContactForms = tab === 'Reviews' || SHOW_TILLY;
+  useEffect(() => {
+    setContactForms([]);
+    if (!currentUser || !wantContactForms) return undefined;
+    let live = true;
+    loadContactUs(currentUser.token).then(r => {
+      if (!live) return;
+      if (r.ok) setContactForms(r.forms); else showToast(`Couldn't load Contact Us messages (${r.error})`, 'error');
+    });
+    return () => { live = false; };
+  }, [currentUser, wantContactForms]);
 
   // Tillie's Nest points summary for the AI assistant's context — own
   // balance always; a company-wide rollup only for the owner, matching how
@@ -14147,8 +14191,10 @@ export default function App() {
   const sixtyKeys = new Set((sixtyData?.rows || []).map(r => r.key));
   const sixtyForTilly = () => { const data = sixtyData || sixtySource(); return data ? sixtyDayContext(data) : ''; };
   // Presenter mode hides the real review text; View as shows that person's stores.
-  const shownCombRequests = presenting ? [] : viewing ? combRequests.filter(r => u.role === 'owner' || (u.storeCodes || []).map(String).includes(r.code)) : combRequests;
-  const combTilly = () => { const data = sixtyData || sixtySource(); return combContext(d.worksheets, new Set((data?.rows || []).map(r => r.key))) + combRequestContext(shownCombRequests, d.worksheets); };
+  // Real customers, so nothing in Presenter Mode; View as follows that person's rules.
+  const shownContactForms = presenting ? [] : viewing ? contactUsFor(contactForms, u) : contactForms;
+  const shownCombRequests = presenting ? [] : viewing ? combRequests.filter(r => u.role === 'owner' || (u.store_codes || []).map(String).includes(r.code)) : combRequests;
+  const combTilly = () => { const data = sixtyData || sixtySource(); return combContext(d.worksheets, new Set((data?.rows || []).map(r => r.key))) + combRequestContext(shownCombRequests, d.worksheets) + contactUsContext(shownContactForms); };
   // Gold Combs from the Reviews tab, for the Comb Coaching tab's shout-outs.
   const goldCombList = tab === 'Comb Coaching' ? (d.reviews?.reviews || []).filter(r => d.goldCombs?.[reviewKey(r)]).map(r => {
     const name = STORE_CODE_TO_NAME[r.code] || `Store ${r.code}`;
@@ -14381,7 +14427,7 @@ export default function App() {
             report={d.report} fallbackEmployeesByStore={d.fallbackEmployeesByStore} reviews={d.reviews} query={queries.Reviews} onQuery={v => setQuery('Reviews', v)}
             reviewNotes={d.reviewNotes} onAddReviewNote={handleAddReviewNote}
             goldCombs={d.goldCombs} onToggleGoldComb={handleToggleGoldComb}
-            currentUser={u}
+            currentUser={u} contactForms={shownContactForms}
           />
         )}
         {tab === 'Weekly' && (

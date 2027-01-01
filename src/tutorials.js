@@ -116,6 +116,7 @@ export const TUTORIALS = {
     { at: '.dl-list, .ledger-scroll', title: 'Your budget', body: 'What each store can spend this period on retail, supplies and Signature Service products.' },
   ],
   Reviews: [
+    { at: '.cu-filter', title: 'Contact Us messages', body: 'What guests sent through the form on supercuts.com. They don’t change your rating.' },
     { at: '.rv-top', title: 'Your rating', body: 'The overall rating and how many reviews are positive or negative. Tap Positive or Negative to see only those.' },
     { at: '.rv-breakdown', title: 'What guests mention', body: 'Negative reviews sorted by what they’re about. Tap a group to read them.' },
     { at: '.dl-list', title: 'Read by store', body: 'Open a store to read its reviews. Add a note to say how you followed up, or give a great one a Gold Comb.' },

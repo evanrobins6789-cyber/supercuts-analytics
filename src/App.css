@@ -2968,3 +2968,12 @@ button.sixty-kpi { cursor: pointer; }
 .nest-amount:disabled { background: #E9EDF2; color: #5A6B80; cursor: not-allowed; }
 .nest-amount-dollars { font-size: 18px; font-weight: 800; }
 .nest-amount-pts { font-size: 12px; }
+
+/* Contact Us forms on the Reviews tab */
+.reviews-tab .cu-card { border-left-color: #2F6DB5; }
+.cu-badge { font-size: 12px; font-weight: 700; color: #1F4F87; background: #E8F0FA; border: 1px solid #B9CFE8; border-radius: 20px; padding: 2px 10px; white-space: nowrap; }
+.cu-store { font-size: 14px; color: var(--navy); }
+.cu-message { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cu-meta { margin: 6px 0 0; font-size: 13px; color: var(--ink-soft); }
+.cu-contact { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 6px 0 0; font-size: 14px; }
+.cu-contact a { color: var(--navy); font-weight: 600; padding: 6px 0; overflow-wrap: anywhere; }

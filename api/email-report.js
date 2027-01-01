@@ -21,6 +21,7 @@ import {
 import { parseCosmoProfOrder, ordersKeyFor, orderId, isIgnoredOrder } from '../src/productOrders.js';
 import { saveUtilityBill } from './_utility-bills.js';
 import { requestCombForms } from './_comb-requests.js';
+import { saveContactUs } from './_contact-us.js';
 
 const SUPABASE_URL = process.env.REACT_APP_SUPABASE_URL || '';
 // Service role (2026-11-20): weekly_report is locked to the server, so the
@@ -97,6 +98,8 @@ const HANDLERS = {
 const BODY_HANDLERS = {
   // Utility bill → lp_util_YYYY-MM, plus an alert email if it's up too much.
   utility_bill: body => saveUtilityBill(supabase, body),
+  // Regis "Contact Us" form from supercuts.com → its own contact_us_* row.
+  contact_us: body => saveContactUs(supabase, body),
   // One CosmoProf order confirmation → lp_orders_YYYY-MM in the owner-only
   // loss_prevention table (never weekly_report). Keyed by order number, so a
   // re-sent email just replaces the same order.

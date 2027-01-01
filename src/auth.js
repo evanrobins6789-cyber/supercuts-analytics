@@ -242,6 +242,10 @@ export function sendReferral(token, fields) {
 }
 
 // Reviews about a haircut that asked a DL for a comb form (api/_comb-requests.js).
+export function loadContactUs(token) {
+  return postJson('/api/scoped-data', { action: 'contact-us', token });
+}
+
 export function loadCombRequests(token) {
   return postJson('/api/scoped-data', { action: 'comb-requests', token });
 }
