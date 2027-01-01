@@ -71,6 +71,8 @@
 
 ### Everything else, newest first
 
+**Rallio reviews aren't auto-uploading (checked 2027-01-01).** The report upload script runs (product orders saved Dec 31), but the Jan 1 noon Rallio email wasn't on the site 2+ hours later; the last reviews save (Dec 31, 9:03 PM ET) was alongside all the other reports, so probably by hand. Likely causes, not confirmed: no Gmail filter for `SC-Reviews`, and Rallio's email is plain text while the script only looked for `href="..."`. Added a bare-link pattern to the script in Setup > Email Reports; the live script needs that one line pasted in. A Claude in Chrome handoff is in the user's Downloads ("Reviews auto-upload handoff.md"). The DL comb form emails depend on this. **Next**: confirm the `reviews` row updates after a noon email.
+
 **Bad-cut reviews ask the DL for a Blue Comb Form (2027-01-01).** User: a review about the quality of the cut should notify the DL to fill out a comb form; Kendra, Patti, Lauren and Karen get a weekly summary of them (review + DL), not one email each.
 - **Trigger**: 1-3 stars and `isCutQualityReview` (`src/cutQuality.js`, keywords, no AI; about 6 a week company-wide on Sep-Dec reviews). Runs after every reviews save (`api/email-report.js` import and manual upload via `api/_kv.js`). Only reviews posted from 2027-01-01 on. Saved as `comb_request_<id>` rows (`api/_comb-requests.js`), one email per DL through the Weekly Leaderboard Apps Script RECIPIENTS; failed ones retry on the next import for 14 days.
 - **DL side**: "Forms to fill out" at the top of Comb Coaching; the button opens a Blue Comb Form with store, review date, origin and review text filled in. It counts as filled out when that store has a comb form with the review's date as Date of Feedback.

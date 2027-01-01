@@ -11211,6 +11211,8 @@ function processAttachment(message, attachments, type, labelName) {
 const FILE_LINK_PATTERNS = [
   /href="([^"]*amazonaws\\.com[^"]+\\.(?:csv|xlsx|xls)(?:\\?[^"]*)?)"/i,
   /href="([^"]+\\.(?:csv|xlsx|xls)(?:\\?[^"]*)?)"/i,
+  // Rallio's review email is plain text: a bare link, no href.
+  /(https?:\\/\\/[^\\s"'<>]+\\.(?:csv|xlsx|xls)(?:\\?[^\\s"'<>]*)?)/i,
 ];
 function findFileLink(body) {
   for (const re of FILE_LINK_PATTERNS) {
