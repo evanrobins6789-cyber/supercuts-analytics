@@ -71,6 +71,13 @@
 
 ### Everything else, newest first
 
+**Tillie's Nest revisited, leadership-only preview (2027-01-01).** User: revisit points, only leadership sees the page for now, different things to redeem, 1 point = $1, e.g. 10 points = $10 and some gift cards.
+- `src/nestConfig.js`: `NEST_OPEN = false` hides the tab and Homepage tip from everyone but the owner role, shows a sample balance, and makes `api/points.js` refuse to redeem. Set to true to open it.
+- `src/TilliesNest.js` (moved out of App.js): rewards sharing a name are one card with an amount button each, grouped Cash / Gift cards / More.
+- `points_rewards` is still empty. Until something is saved, the page shows `STARTER_REWARDS` (cash and Amazon, Visa, Target, Dunkin' gift cards at $10/$25/$50; brands and amounts are suggestions, not decided by the user). Setup > Rewards has "Add the starter rewards" to copy them into the real list.
+- **Open (user decides)**: how points are earned (High Roller tiers were the earlier idea), the final reward list, who hands rewards out, payroll treatment of cash and gift cards. 8 people still hold 60 points ($60 at this rate) from July 2026 awards.
+- Verified: browser at 1280 and 390 as owner; tab hidden for manager and employee; server refuses employee list/redeem. Not tried: the "Add the starter rewards" button.
+
 **Rallio reviews aren't auto-uploading (checked 2027-01-01).** The report upload script runs (product orders saved Dec 31), but the Jan 1 noon Rallio email wasn't on the site 2+ hours later; the last reviews save (Dec 31, 9:03 PM ET) was alongside all the other reports, so probably by hand. Likely causes, not confirmed: no Gmail filter for `SC-Reviews`, and Rallio's email is plain text while the script only looked for `href="..."`. Added a bare-link pattern to the script in Setup > Email Reports; the live script needs that one line pasted in. A Claude in Chrome handoff is in the user's Downloads ("Reviews auto-upload handoff.md"). The DL comb form emails depend on this. **Next**: confirm the `reviews` row updates after a noon email.
 
 **Bad-cut reviews ask the DL for a Blue Comb Form (2027-01-01).** User: a review about the quality of the cut should notify the DL to fill out a comb form; Kendra, Patti, Lauren and Karen get a weekly summary of them (review + DL), not one email each.

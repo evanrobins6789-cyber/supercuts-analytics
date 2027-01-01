@@ -135,8 +135,8 @@ export const TUTORIALS = {
     { at: '.tab-content .view-toggle', title: 'Change the view', body: 'Go week by week or month by month, for everyone together or by District Leader.' },
   ],
   "Tillie's Nest": [
-    { at: '.points-header-card', title: 'Your points', body: 'Your balance, and how you earned or spent your points.' },
-    { at: '.rewards-grid', title: 'Spend them', body: 'Pick a reward you have enough points for.' },
+    { at: '.points-header-card', title: 'Your points', body: 'How many points you have. 1 point is worth $1.' },
+    { at: '.rewards-grid', title: 'Spend them', body: 'Tap an amount to trade your points for it. Gray amounts need more points.' },
   ],
   Goals: [
     { at: '.monthly-goals-table', title: 'Monthly goals', body: 'Each store’s goals for the month. Type in a box and click out of it to save. Sales and Milestone goals are set by leadership.', roles: ['district_leader'] },

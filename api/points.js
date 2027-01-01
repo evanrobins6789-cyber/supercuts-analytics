@@ -12,6 +12,7 @@
 // existing pragmatic style (e.g. the O(n) PIN scan in serverAuth.js).
 
 import { createServiceClient, requireSession } from '../src/serverAuth.js';
+import { NEST_OPEN, nestVisible } from '../src/nestConfig.js';
 
 function serializeTransaction(t) {
   return {
@@ -124,6 +125,7 @@ export default async function handler(req, res) {
     }
 
     if (action === 'redeem') {
+      if (!NEST_OPEN) { res.status(403).json({ error: "Tillie's Nest isn't open yet." }); return; }
       if (!rewardId) { res.status(400).json({ error: 'Missing reward.' }); return; }
       const { data: reward, error: rewardError } = await supabase.from('points_rewards').select('*').eq('id', rewardId).maybeSingle();
       if (rewardError) throw new Error(rewardError.message);
@@ -145,6 +147,7 @@ export default async function handler(req, res) {
     }
 
     if (action === 'listRewards') {
+      if (!nestVisible(employee.role)) { res.status(403).json({ error: "Tillie's Nest isn't open yet." }); return; }
       let query = supabase.from('points_rewards').select('*').order('cost');
       if (employee.role !== 'owner') query = query.eq('active', true);
       const { data, error } = await query;

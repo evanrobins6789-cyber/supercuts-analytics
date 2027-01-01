@@ -12,11 +12,13 @@ import {
   getSession, setSession, clearSession, checkEligible, signUp, logIn, logOut, deleteAccount,
   loadScoped, loadScopedByPrefix, saveScoped, rosterList, rosterUpload, rosterResetPin, rosterSetPin, rosterUpdate, rosterLoginCounts,
   pointsBalance, pointsAllBalances, pointsTransactions, pointsDeleteTransaction, finalizeGoals,
-  pointsRedeem, pointsListRewards, pointsSaveReward, pointsDeleteReward, pointsMarkFulfilled,
+  pointsListRewards, pointsSaveReward, pointsDeleteReward, pointsMarkFulfilled,
   leaseUploadUrl, leaseViewUrl, leaseDeleteFile, scanLeaseDates, storeRank, lpLoad, lpSave, emailSalonCheck, emailWorksheet, changeSalonCheckQuestion, salonCheckPhotoDelete, myNumbers, teamNumbers, payRatesLoad, payRatesUpload, couponStats,
   loadCombRequests,
 } from './auth';
 import { combRequestContext } from './combRequests';
+import TilliesNestTab from './TilliesNest';
+import { NEST_OPEN, STARTER_REWARDS, nestVisible } from './nestConfig';
 import { SALON_CHECK_MAX_PHOTOS, activeChecklist, checklistItems, visitChecklist, scoreSalonCheck, salonCheckList, salonCheckPhotoPaths } from './salonCheck';
 import { LP_RULES, parseLpSalesFile, parseLpAttendanceFile, parseLpRegisterFile, mergeLpDays, lpMonthPayload, analyzeLp, lpDefaultRange } from './lossPrevention';
 import UtilitiesTab from './UtilitiesTab';
@@ -1649,7 +1651,7 @@ const SITE_TIPS = [
   SHOW_TILLY && { icon: '💬', title: 'Ask Tilly', body: 'Tap the chat bubble in the corner and ask Tilly things like "How am I doing this pay period?" or "What should I sell more of?" She knows your numbers.' },
   { icon: '📣', title: 'News & Events', body: 'The News tab has every update and event. Posts marked "New" are from the last 10 days. Tap any post to read the whole thing and open its attachments.' },
   { icon: '🎓', title: 'HSA classes', body: 'Sign up for upcoming HSA and SuperColor classes on the HSA tab. You can edit or remove your own sign-up there too.' },
-  { icon: '🏆', title: "Tillie's Nest", body: "Earn points and spend them on rewards in Tillie's Nest." },
+  NEST_OPEN && { icon: '🏆', title: "Tillie's Nest", body: "Earn points and spend them on rewards in Tillie's Nest. 1 point = $1." },
   { icon: '🥅', title: 'Setting goals', body: 'On the Goals tab, set your stores’ monthly Retail $, Color $, Bottles, Signature Service and % goals. Sales and Milestone goals are set by leadership. Goals save when you click out of the box.', roles: LEADERS },
   { icon: '🗓️', title: 'Goals by the month', body: 'Every tab compares sales with the full monthly goal, so a week into the month "vs Goal" shows progress toward the whole month.', roles: LEADERS },
   { icon: '✂️', title: 'Shear Check', body: 'Use Shear Check during a salon visit: pick the store, answer each item Yes / No / N/A, add notes, and email it to that store’s DL. Scores are tracked over time.', roles: ['owner', 'district_leader'] },
@@ -9830,6 +9832,7 @@ function buildAIContext(report, fallbackEmployeesByStore, history, weeklyHistory
   // naturally role-scoped).
   if (points) {
     lines.push(`TILLIE'S NEST POINTS: you (${points.selfName}) have ${points.selfBalance} point(s).`);
+    lines.push(`1 point = $1. ${NEST_OPEN ? '' : 'The shop is a preview only leadership can see; nobody can redeem yet. '}${points.rewards?.length ? `Rewards: ${points.rewards.join(', ')}.` : ''}`);
     if (points.companyWide) {
       const { totalOutstanding, topBalances, pendingRedemptions } = points.companyWide;
       lines.push(`Company-wide: ${totalOutstanding} point(s) currently outstanding across everyone, ${pendingRedemptions} redemption(s) awaiting fulfillment.`);
@@ -11784,96 +11787,9 @@ grant select, insert, update, delete on weekly_report to anon, authenticated;`}<
   );
 }
 
-// ─── Tillie's Nest — points shop ───────────────────────────────────────────
-// Every logged-in role can reach this tab (unlike Setup) since anyone can
-// hold points and needs somewhere to spend them. Just the shop — catalog management,
-// the fulfillment queue, and everyone's balances live in Setup > Rewards
-// (RewardsSetupTab, owner-only), not here.
-function TilliesNestTab({ token, showToast }) {
-  const [loading, setLoading] = useState(true);
-  const [balance, setBalance] = useState(0);
-  const [myTxns, setMyTxns] = useState([]);
-  const [rewards, setRewards] = useState([]);
-  const [redeemingId, setRedeemingId] = useState(null);
-
-  const refreshSelf = useCallback(() => {
-    pointsBalance(token).then(res => { if (res.ok) { setBalance(res.balance); setMyTxns(res.transactions); } });
-  }, [token]);
-
-  const refreshRewards = useCallback(() => {
-    pointsListRewards(token).then(res => { if (res.ok) setRewards(res.rewards); });
-  }, [token]);
-
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([pointsBalance(token), pointsListRewards(token)]).then(([balRes, rewardsRes]) => {
-      if (balRes.ok) { setBalance(balRes.balance); setMyTxns(balRes.transactions); }
-      if (rewardsRes.ok) setRewards(rewardsRes.rewards);
-      setLoading(false);
-    });
-  }, [token]);
-
-  const handleRedeem = async reward => {
-    if (!window.confirm(`Spend ${reward.cost} points on "${reward.name}"?`)) return;
-    setRedeemingId(reward.id);
-    const res = await pointsRedeem(token, reward.id);
-    setRedeemingId(null);
-    if (!res.ok) { showToast(res.error, 'error'); return; }
-    showToast(`Redeemed "${reward.name}" — ${res.balance} points left`);
-    refreshSelf();
-    refreshRewards();
-  };
-
-  return (
-    <div className="tab-content">
-      <div className="points-header-card">
-        <p className="points-header-label">Your Points</p>
-        <p className="points-header-balance">{loading ? '…' : balance}</p>
-        {myTxns.length > 0 && (
-          <ul className="points-activity-list">
-            {myTxns.map(t => (
-              <li key={t.id}>
-                <span className={t.delta > 0 ? 'points-delta-pos' : 'points-delta-neg'}>{t.delta > 0 ? '+' : ''}{t.delta}</span>
-                {' '}{t.type === 'award' ? `Great job!${t.awardedBy ? ` (from ${t.awardedBy})` : ''}` : `Redeemed: ${t.rewardName || 'a reward'}`}
-                {' · '}{fmtDateLong(t.createdAt)}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      <p className="section-label">🛍 Shop</p>
-      {!rewards.length ? (
-        <p className="empty-note">No rewards available yet — check back soon.</p>
-      ) : (
-        <div className="rewards-grid">
-          {rewards.map(r => {
-            const outOfStock = r.stock != null && r.stock <= 0;
-            const canAfford = balance >= r.cost;
-            return (
-              <div key={r.id} className={`reward-card${!r.active ? ' reward-card--inactive' : ''}`}>
-                <p className="reward-card-name">{r.name}</p>
-                {r.description && <p className="reward-card-desc">{r.description}</p>}
-                <p className="reward-card-cost">{r.cost} pts{r.stock != null ? ` · ${r.stock} left` : ''}</p>
-                {!r.active ? (
-                  <p className="reward-card-note">Not currently offered</p>
-                ) : (
-                  <button className="btn-primary" disabled={!canAfford || outOfStock || redeemingId === r.id} onClick={() => handleRedeem(r)}>
-                    {redeemingId === r.id ? <span className="spinner small" /> : outOfStock ? 'Out of stock' : !canAfford ? 'Not enough points' : 'Redeem'}
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
 // Owner-only, in Setup: manage the reward catalog, work the redemption
 // fulfillment queue, and see/correct everyone's point balances. Split out
-// of Tillie's Nest (which is just the shop, for every logged-in role) so
+// of Tillie's Nest (src/TilliesNest.js, which is just the shop) so
 // the admin side lives with the rest of the owner-only Setup sections.
 function RewardsSetupTab({ token, showToast }) {
   const [rewards, setRewards] = useState([]);
@@ -11911,6 +11827,18 @@ function RewardsSetupTab({ token, showToast }) {
     showToast(editingRewardId ? 'Reward updated.' : 'Reward added.');
     setRewardDraft(blankDraft);
     setEditingRewardId(null);
+    refreshRewards();
+  };
+
+  // Copies the preview's starter rewards into the real list, to edit from there.
+  const [addingStarters, setAddingStarters] = useState(false);
+  const addStarters = async () => {
+    setAddingStarters(true);
+    for (const r of STARTER_REWARDS) {
+      const res = await pointsSaveReward(token, { name: r.name, description: '', cost: r.cost, stock: null, active: true });
+      if (!res.ok) { showToast(res.error, 'error'); break; }
+    }
+    setAddingStarters(false);
     refreshRewards();
   };
 
@@ -11952,10 +11880,11 @@ function RewardsSetupTab({ token, showToast }) {
   return (
     <div className="tab-content">
       <p className="section-label">Manage Rewards</p>
+      <p className="section-hint">1 point = $1. To offer several amounts of the same reward, add it once per amount with exactly the same name (for example "Amazon gift card" at 10, 25 and 50). They show as one card in Tillie’s Nest.</p>
       <div className="goal-import-row" style={{ flexWrap: 'wrap' }}>
         <input className="goal-input" placeholder="Name" value={rewardDraft.name} onChange={e => setRewardDraft(d => ({ ...d, name: e.target.value }))} />
         <input className="goal-input" placeholder="Description (optional)" value={rewardDraft.description} onChange={e => setRewardDraft(d => ({ ...d, description: e.target.value }))} />
-        <input className="goal-input" placeholder="Cost (pts)" type="number" value={rewardDraft.cost} onChange={e => setRewardDraft(d => ({ ...d, cost: e.target.value }))} style={{ width: 100 }} />
+        <input className="goal-input" placeholder="Points (1 = $1)" type="number" value={rewardDraft.cost} onChange={e => setRewardDraft(d => ({ ...d, cost: e.target.value }))} style={{ width: 130 }} />
         <input className="goal-input" placeholder="Stock (blank = unlimited)" type="number" value={rewardDraft.stock} onChange={e => setRewardDraft(d => ({ ...d, stock: e.target.value }))} style={{ width: 170 }} />
         <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}>
           <input type="checkbox" checked={rewardDraft.active} onChange={e => setRewardDraft(d => ({ ...d, active: e.target.checked }))} /> Active
@@ -11963,7 +11892,12 @@ function RewardsSetupTab({ token, showToast }) {
         <button className="btn-primary" onClick={handleSaveReward}>{editingRewardId ? 'Save changes' : 'Add reward'}</button>
         {editingRewardId && <button className="btn-ghost" onClick={() => { setEditingRewardId(null); setRewardDraft(blankDraft); }}>Cancel</button>}
       </div>
-      {!rewards.length ? <p className="empty-note">No rewards yet — add one above to open the shop.</p> : (
+      {!rewards.length ? (
+        <div>
+          <p className="empty-note">No rewards saved yet. Tillie’s Nest shows a starter list for now: cash and gift cards at $10, $25 and $50. Add it here to change it.</p>
+          <button type="button" className="btn-primary" disabled={addingStarters} onClick={addStarters}>{addingStarters ? 'Adding…' : 'Add the starter rewards'}</button>
+        </div>
+      ) : (
         <div className="ledger-scroll">
           <table className="ledger-table">
             <thead><tr><th className="ledger-name-col">Name</th><th>Cost</th><th>Stock</th><th>Active</th><th></th></tr></thead>
@@ -12446,12 +12380,14 @@ export default function App() {
   // the rest of Tilly's data is already naturally scoped by role.
   useEffect(() => {
     if (!currentUser) return;
+    if (!nestVisible(currentUser.role)) { setPointsSummary(null); return; }
     const token = currentUser.token;
     pointsBalance(token).then(balRes => {
       if (!balRes.ok) return;
       const summary = { selfName: currentUser.name, selfBalance: balRes.balance };
       if (currentUser.role !== 'owner') { setPointsSummary(summary); return; }
-      Promise.all([pointsAllBalances(token), pointsTransactions(token)]).then(([balancesRes, txnsRes]) => {
+      Promise.all([pointsAllBalances(token), pointsTransactions(token), pointsListRewards(token)]).then(([balancesRes, txnsRes, rewardsRes]) => {
+        if (rewardsRes.ok) summary.rewards = (rewardsRes.rewards.length || NEST_OPEN ? rewardsRes.rewards : STARTER_REWARDS).filter(r => r.active).map(r => `${r.name} $${r.cost}`);
         if (balancesRes.ok) {
           summary.companyWide = {
             totalOutstanding: balancesRes.balances.reduce((s, b) => s + b.balance, 0),
@@ -14147,7 +14083,7 @@ export default function App() {
   const canWorksheets = canSalonCheck || u.role === 'manager';
   // The DL tab (every DL group side by side) is owner-only (user, 2026-11-10).
   // Focus Stores is leadership-only (owner role), like Leases.
-  const visibleTabs = TABS.filter(t => (t !== 'Focus Stores' || u.role === 'owner') && (t !== 'DL' || u.role === 'owner') && (t !== 'Setup' || u.role === 'owner') && (t !== 'Goals' || u.role !== 'employee') && (t !== 'Budgets' || u.role !== 'employee') && (t !== 'Leases' || u.role === 'owner') && (t !== 'Gift Cards' || u.role === 'owner' || u.role === 'district_leader') && (t !== 'Loss Prevention' || u.role === 'owner') && (t !== 'Utilities' || (u.role === 'owner' && !presenting)) && (t !== 'Coupons' || u.role === 'owner') && (t !== 'Focus Stylist' || canSeeFocus) && (t !== 'Shear Check' || canSeeSalonScores) && (t !== 'Worksheets' || canWorksheets) && (t !== 'Comb Coaching' || canSalonCheck) && (t !== 'Team TSTH' || u.role === 'owner' || u.role === 'district_leader' || u.role === 'manager') && (t !== 'Scheduling' || u.role === 'owner' || u.role === 'district_leader' || u.role === 'manager'));
+  const visibleTabs = TABS.filter(t => (t !== "Tillie's Nest" || nestVisible(u.role)) && (t !== 'Focus Stores' || u.role === 'owner') && (t !== 'DL' || u.role === 'owner') && (t !== 'Setup' || u.role === 'owner') && (t !== 'Goals' || u.role !== 'employee') && (t !== 'Budgets' || u.role !== 'employee') && (t !== 'Leases' || u.role === 'owner') && (t !== 'Gift Cards' || u.role === 'owner' || u.role === 'district_leader') && (t !== 'Loss Prevention' || u.role === 'owner') && (t !== 'Utilities' || (u.role === 'owner' && !presenting)) && (t !== 'Coupons' || u.role === 'owner') && (t !== 'Focus Stylist' || canSeeFocus) && (t !== 'Shear Check' || canSeeSalonScores) && (t !== 'Worksheets' || canWorksheets) && (t !== 'Comb Coaching' || canSalonCheck) && (t !== 'Team TSTH' || u.role === 'owner' || u.role === 'district_leader' || u.role === 'manager') && (t !== 'Scheduling' || u.role === 'owner' || u.role === 'district_leader' || u.role === 'manager'));
   // A live weekly Stylist Report upload is no longer the only way to power
   // these tabs — Sales-Accrual + Attendance historical imports feed the
   // exact same tables via each tab's own current-month fallback (see
@@ -14451,7 +14387,7 @@ export default function App() {
         {tab === 'Weekly' && (
           <WeeklyTab dailyHistory={d.history} weeklyHistory={d.weeklyHistory} />
         )}
-        {tab === "Tillie's Nest" && (
+        {tab === "Tillie's Nest" && nestVisible(u.role) && (
           <TilliesNestTab token={currentUser.token} showToast={showToast} />
         )}
         {tab === 'Setup' && (
