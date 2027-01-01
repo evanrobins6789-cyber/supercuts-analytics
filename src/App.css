@@ -2977,3 +2977,4 @@ button.sixty-kpi { cursor: pointer; }
 .cu-meta { margin: 6px 0 0; font-size: 13px; color: var(--ink-soft); }
 .cu-contact { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 6px 0 0; font-size: 14px; }
 .cu-contact a { color: var(--navy); font-weight: 600; padding: 6px 0; overflow-wrap: anywhere; }
+.nest-idea { margin: 6px 0 0; padding: 10px 12px; border: 1px dashed #A9B6C6; border-radius: 9px; text-align: center; font-size: 13px; color: var(--ink-soft); }

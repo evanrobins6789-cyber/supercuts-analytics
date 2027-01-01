@@ -84,6 +84,7 @@
 - `src/nestConfig.js`: `NEST_OPEN = false` hides the tab and Homepage tip from everyone but the owner role, shows a sample balance, and makes `api/points.js` refuse to redeem. Set to true to open it.
 - `src/TilliesNest.js` (moved out of App.js): rewards sharing a name are one card with an amount button each, grouped Cash / Gift cards / More.
 - `points_rewards` is still empty. Until something is saved, the page shows `STARTER_REWARDS` (cash and Amazon, Visa, Target, Dunkin' gift cards at $10/$25/$50; brands and amounts are suggestions, not decided by the user). Setup > Rewards has "Add the starter rewards" to copy them into the real list.
+- Merch and tools (`REWARD_IDEAS`: T-shirt, sweatshirt, shears etc.) show as "Idea · points to be decided". User wants these to start a discussion, no firm prices, so don't invent any.
 - **Open (user decides)**: how points are earned (High Roller tiers were the earlier idea), the final reward list, who hands rewards out, payroll treatment of cash and gift cards. 8 people still hold 60 points ($60 at this rate) from July 2026 awards.
 - Verified: browser at 1280 and 390 as owner; tab hidden for manager and employee; server refuses employee list/redeem. Not tried: the "Add the starter rewards" button.
 

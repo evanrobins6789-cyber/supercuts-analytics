@@ -11,6 +11,19 @@ export const nestVisible = role => NEST_OPEN || role === 'owner';
 export const STARTER_REWARDS = ['Cash', 'Amazon gift card', 'Visa gift card', 'Target gift card', 'Dunkin’ gift card']
   .flatMap(name => [10, 25, 50].map(cost => ({ id: `starter-${name}-${cost}`, name, cost, description: '', stock: null, active: true })));
 
+// Ideas to talk over (user, 2027-01-01: merch, shears etc., no firm prices).
+// Preview only: no points shown, never saved. An idea drops off once a reward
+// with the same name is saved in Setup > Rewards.
+export const REWARD_IDEAS = [
+  'Supercuts T-shirt', 'Supercuts sweatshirt', 'Supercuts hat', 'Supercuts tumbler', 'Supercuts tote bag',
+  'Shears', 'Thinning shears', 'Clippers', 'Trimmer', 'Blow dryer', 'Shear case',
+].map(name => ({ id: `idea-${name}`, name, cost: null, idea: true }));
+export const withIdeas = rewards => {
+  if (NEST_OPEN) return rewards;
+  const have = new Set(rewards.map(r => r.name.trim().toLowerCase()));
+  return [...rewards, ...REWARD_IDEAS.filter(r => !have.has(r.name.toLowerCase()))];
+};
+
 // Rewards that share a name are one card with an amount button each: three
 // "Amazon gift card" rows at 10, 25 and 50 points make one card.
 export function groupRewards(rewards) {
@@ -22,10 +35,10 @@ export function groupRewards(rewards) {
     if (!c.description && r.description) c.description = r.description;
     c.options.push(r);
   });
-  const sections = [{ key: 'cash', title: '💵 Cash', cards: [] }, { key: 'gift', title: '🎁 Gift cards', cards: [] }, { key: 'more', title: '✨ More rewards', cards: [] }];
+  const sections = [{ key: 'cash', title: '💵 Cash', cards: [] }, { key: 'gift', title: '🎁 Gift cards', cards: [] }, { key: 'merch', title: '👕 Supercuts merch', cards: [] }, { key: 'tools', title: '✂️ Shears and tools', cards: [] }, { key: 'more', title: '✨ More rewards', cards: [] }];
   [...cards.values()].forEach(c => {
     c.options.sort((a, b) => a.cost - b.cost);
-    sections[/\bcash\b/i.test(c.name) ? 0 : /gift card/i.test(c.name) ? 1 : 2].cards.push(c);
+    sections[/\bcash\b/i.test(c.name) ? 0 : /gift card/i.test(c.name) ? 1 : /shear|clipper|trimmer|dryer|\bcombs?\b|brush/i.test(c.name) ? 3 : /supercuts|shirt|hoodie|\bhat\b|tumbler|tote/i.test(c.name) ? 2 : 4].cards.push(c);
   });
   sections.forEach(s => s.cards.sort((a, b) => a.name.localeCompare(b.name)));
   return sections.filter(s => s.cards.length);

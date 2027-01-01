@@ -20,7 +20,7 @@ import { combRequestContext } from './combRequests';
 import ContactUsCard from './ContactUsCard';
 import { contactDay, contactUsContext, contactUsFor } from './contactUs';
 import TilliesNestTab from './TilliesNest';
-import { NEST_OPEN, STARTER_REWARDS, nestVisible } from './nestConfig';
+import { NEST_OPEN, REWARD_IDEAS, STARTER_REWARDS, nestVisible } from './nestConfig';
 import { SALON_CHECK_MAX_PHOTOS, activeChecklist, checklistItems, visitChecklist, scoreSalonCheck, salonCheckList, salonCheckPhotoPaths } from './salonCheck';
 import { LP_RULES, parseLpSalesFile, parseLpAttendanceFile, parseLpRegisterFile, mergeLpDays, lpMonthPayload, analyzeLp, lpDefaultRange } from './lossPrevention';
 import UtilitiesTab from './UtilitiesTab';
@@ -9860,7 +9860,7 @@ function buildAIContext(report, fallbackEmployeesByStore, history, weeklyHistory
   // naturally role-scoped).
   if (points) {
     lines.push(`TILLIE'S NEST POINTS: you (${points.selfName}) have ${points.selfBalance} point(s).`);
-    lines.push(`1 point = $1. ${NEST_OPEN ? '' : 'The shop is a preview only leadership can see; nobody can redeem yet. '}${points.rewards?.length ? `Rewards: ${points.rewards.join(', ')}.` : ''}`);
+    lines.push(`1 point = $1. ${NEST_OPEN ? '' : 'The shop is a preview only leadership can see; nobody can redeem yet. Ideas with no points decided: ' + REWARD_IDEAS.map(r => r.name).join(', ') + '. '}${points.rewards?.length ? `Rewards: ${points.rewards.join(', ')}.` : ''}`);
     if (points.companyWide) {
       const { totalOutstanding, topBalances, pendingRedemptions } = points.companyWide;
       lines.push(`Company-wide: ${totalOutstanding} point(s) currently outstanding across everyone, ${pendingRedemptions} redemption(s) awaiting fulfillment.`);
@@ -11925,7 +11925,7 @@ function RewardsSetupTab({ token, showToast }) {
       </div>
       {!rewards.length ? (
         <div>
-          <p className="empty-note">No rewards saved yet. Tillie’s Nest shows a starter list for now: cash and gift cards at $10, $25 and $50. Add it here to change it.</p>
+          <p className="empty-note">No rewards saved yet. Tillie’s Nest shows a starter list for now: cash and gift cards at $10, $25 and $50. Add it here to change it. Merch and tools are only ideas until you add them above with points.</p>
           <button type="button" className="btn-primary" disabled={addingStarters} onClick={addStarters}>{addingStarters ? 'Adding…' : 'Add the starter rewards'}</button>
         </div>
       ) : (
